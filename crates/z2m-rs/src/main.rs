@@ -114,6 +114,14 @@ fn spawn_serial_watchdog(zigbee: Arc<Zigbee>) {
     });
 }
 
+/// musl's default malloc does not return or reuse freed chunks well under the
+/// converter job allocation pattern: RSS grew ~1.5 KiB per job on the router
+/// and in the offline replay while the JS heap and Rust live bytes stayed
+/// flat. dlmalloc, a pure-Rust allocator, plateaus after warm-up. See
+/// `backups/20261212-leak-hunt/RESULTS.md`.
+#[global_allocator]
+static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     z2m_rs::util::hil_evidence::init();

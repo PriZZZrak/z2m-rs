@@ -1,6 +1,6 @@
 # Release plan — 0.1.2 (upstream 2.14.4 parity)
 
-Status: **telemetry-free 0.1.2-r1 test failed; rolled back to RC** (2026-12-12); final not published. Target release: **0.1.2**.
+Status: **MEM-002 root cause fixed (2026-12-13); 24 h router gate pending**; final not published. Target release: **0.1.2**.
 No production change is part of this plan until the deployment gate is
 explicitly authorized.
 
@@ -16,7 +16,7 @@ explicitly authorized.
   Routerich for a 24 h gate, but the gate was **aborted on 2026-12-12** when
   the router self-rebooted under 90+% system memory after 14 guard-triggered
   worker restarts. The shared native growth is tracked as
-  [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-pre-existing-open) and
+  [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-root-cause-fixed-router-gate-pending) and
   is not a 0.1.2 regression, but the RC cannot pass the 24 h gate.
 - The collected telemetry is archived under `backups/`. A telemetry-free
   `0.1.2-r1` was built and installed locally without publishing to isolate
@@ -132,10 +132,22 @@ explicitly authorized.
   build is worse than the RC at 6 h. Rolled back to `0.1.2~rc1-r1` at 20:46;
   the final package is not publishable. Evidence:
   `backups/20261212-final-local-test/`.
-- Next: archive the collected telemetry (already copied to
-  `backups/20261212-rc1-telemetry/`); build and verify the local telemetry-free
-  ipk; install it with RC/0.1.1 rollback; run the 24 h external-memory test.
-  Publishing the final package/Release is the following step.
+- **MEM-002 root cause and fix (2026-12-13):** the musl default allocator,
+  not telemetry, the bridge or the JS engine. Under musl RSS grows per
+  converter job while the `quickjs-oxide` heap report and Rust live bytes stay
+  flat; the same loop under glibc is flat, and an engine-only probe with one
+  host call reproduces it. The `z2m-rs` binary now uses the pure-Rust
+  `dlmalloc` 0.2.14 global allocator (MIT). The full 18 732-case replay with
+  the production dispatcher and artifact plateaued at 79.8 MB VmSize /
+  61.9 MB RSS from the 1 000-case warm-up to the end; the pre-fix callable
+  build reached 105.2/83.5 MB at 18 000 and was still rising. Differential
+  results are identical across runs and the known failing-fixture count is
+  unchanged. Details: [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-root-cause-fixed-router-gate-pending)
+  and `backups/20261212-leak-hunt/RESULTS.md`.
+- Next: build the telemetry-free `0.1.2-r1` ipk with the allocator, install it
+  in an authorized window with RC/0.1.1 rollback, and run the 24 h
+  external-memory test. Publishing the final package/Release is the following
+  step; deployment still needs explicit operator authorization.
 
 ## Work packages
 

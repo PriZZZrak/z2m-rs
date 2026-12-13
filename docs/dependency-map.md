@@ -4,7 +4,7 @@ Purpose: every upstream JavaScript dependency has **one** Rust replacement and
 **one** wrapper module. No feature may be re-implemented in two places. The
 wrapper is the only module allowed to import the underlying crate.
 
-Last verified against crates.io / `Cargo.lock`: **2026-11-14**.
+Last verified against crates.io / `Cargo.lock`: **2026-12-13**.
 
 ## 1. Direct Rust dependencies
 
@@ -12,6 +12,7 @@ Last verified against crates.io / `Cargo.lock`: **2026-11-14**.
 |---|---|---|---|---|
 | `serde_json` | `1` | 1.0.154 | 1.0.154 | current |
 | `quickjs-oxide` / `-host` | `0.5.0` | 0.5.0 | 0.5.0 | pure-Rust JS engine selected by the engine study; used only by `converter-runtime` |
+| `dlmalloc` | `=0.2.14` (`global`) | 0.2.14 | 0.2.14 | pure-Rust global allocator in the `z2m-rs` binary; replaces the musl default allocator whose fragmentation caused MEM-002. MIT/Apache-2.0, used under MIT |
 | `serde_yaml_ng` | `0.10` | 0.10.0 | 0.10.0 | current; replaced deprecated `serde_yaml` |
 | `tokio` | `1` | 1.54.1 | 1.54.1 | current; `test-util` is a dev-only feature |
 | `rumqttc-v4-next` (aliased `rumqttc`) | `0.34` | 0.34.0 | 0.34.0 | MQTT 3.1.1 client; `default-features = false, features = ["use-rustls-no-provider"]` — no ring/aws-lc, the pure-Rust `rustls-rustcrypto` provider is installed in `mqtt.rs` |
@@ -35,8 +36,15 @@ Notes:
   `serde_json`/`serde_yaml_ng` (and is a dev-dependency of `zigbee-apiarist`).
 - `serde_yaml` 0.9 is deprecated (`0.9.34+deprecated`). Migrated to the
   maintained `serde_yaml_ng` 0.10 fork with the same API.
+- `dlmalloc` is a Rust port of Doug Lea's allocator, not a C library. It is
+  installed as `#[global_allocator]` in `crates/z2m-rs/src/main.rs`; the
+  differential benchmark wraps the same allocator with its counting layer so
+  replay memory matches production. The router and the replay are musl
+  builds, where the default allocator grew RSS per converter job while the JS
+  heap and Rust live bytes stayed flat. See
+  [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-root-cause-fixed-router-gate-pending).
 - No `*-sys`, `cc`, `bindgen` or `cmake` build dependency exists in the
-  workspace tree as of 2026-11-14:
+  workspace tree as of 2026-12-13:
   ```bash
   cargo tree --workspace -e features | grep -E -- '(-sys v|cc v|bindgen|cmake)'
   # (no output)

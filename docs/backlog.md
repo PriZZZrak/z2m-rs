@@ -123,7 +123,7 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   refactored for another reason. Then return a typed error instead of a panic
   and record it as `error` with the upstream status code.
 
-## MEM-002 — native VmSize/RSS growth (pre-existing, open)
+## MEM-002 — native VmSize/RSS growth (root cause fixed; router gate pending)
 
 - **Observed on 0.1.1** (session `z2m-7518-1796929767109`, retained samples
   08:26–12:44Z): JS heap flat at ~9.1 MB while VmSize rose from 142.2 MB to a
@@ -162,5 +162,24 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
 - **Investigation (after 0.1.2):** separate native allocator/QuickJS/MQTT
   retention from diagnostics buffering; compare the telemetry-free build and
   add a bounded native-growth watchdog only if the final build reproduces it.
+- **Root cause (2026-12-13):** the musl default allocator, not the bridge or
+  the JS engine. Under musl, RSS grows per converter job while
+  `quickjs-oxide`'s heap report and `gc_stats.live_bytes` are flat; the same
+  job loop under glibc is flat, and an engine-only probe reproduces the growth
+  with a single host call and even with plain Rust transient strings. musl
+  retains and fragments freed chunks under this allocation pattern. Evidence
+  and the engine/glibc comparison: `backups/20261212-leak-hunt/RESULTS.md`
+  ("Root cause: the musl allocator").
+- **Fix (2026-12-13):** the `z2m-rs` binary uses the pure-Rust `dlmalloc`
+  0.2.14 global allocator (MIT). Full 18 732-case replay with the production
+  dispatcher and artifact plateaued at 79.8 MB VmSize / 61.9 MB RSS from the
+  1 000-case warm-up to 18 732 cases (Rust live ~42 MB, JS heap 8.4 MB);
+  before the fix the callable build reached 105.2/83.5 MB at 18 000 and was
+  still rising. Two runs produced identical differential results; the
+  pre-existing failing-fixture count is unchanged. No C/C++/assembly library
+  was added.
+- **Remaining gate:** build the telemetry-free `0.1.2-r1` package with the
+  allocator, install it in an authorized window, and run the 24 h
+  `/proc`/`bridge/health` test. Publication stays blocked until that passes.
 - **Related:** [MEM-001 replay characterization](evidence/mem-001.md) covers a
   different replay workload; it is not the production leak measurement.

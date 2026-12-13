@@ -12,7 +12,7 @@
 //!   --herdsman .upstream/zigbee2mqtt/node_modules/zigbee-herdsman
 //! ```
 
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -23,6 +23,7 @@ use std::time::Duration;
 use converter_artifact::{
     read_database, CacheConfig, FetchError, LazyConfig, ModuleFetcher, ModuleRecord,
 };
+use dlmalloc::GlobalDlmalloc;
 use serde_json::{json, Value};
 use zigbee_apiarist::controller::database::{Database, DeviceType};
 use zigbee_apiarist::controller::model::device::{Device as ZhDevice, InterviewState};
@@ -56,12 +57,17 @@ fn arg(name: &str, fallback: &str) -> String {
 
 struct CountingAlloc;
 
+/// The production allocator: musl's malloc fragments under the converter
+/// job allocation pattern, while dlmalloc reuses freed chunks. Measurements
+/// in `backups/20261212-leak-hunt/RESULTS.md`.
+static DLMALLOC: GlobalDlmalloc = GlobalDlmalloc;
+
 static ALLOC_LIVE: AtomicU64 = AtomicU64::new(0);
 static ALLOC_PEAK: AtomicU64 = AtomicU64::new(0);
 
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let pointer = unsafe { System.alloc(layout) };
+        let pointer = unsafe { DLMALLOC.alloc(layout) };
         if !pointer.is_null() {
             let live = ALLOC_LIVE.fetch_add(layout.size() as u64, Ordering::Relaxed)
                 + layout.size() as u64;
@@ -72,11 +78,11 @@ unsafe impl GlobalAlloc for CountingAlloc {
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
         ALLOC_LIVE.fetch_sub(layout.size() as u64, Ordering::Relaxed);
-        unsafe { System.dealloc(pointer, layout) }
+        unsafe { DLMALLOC.dealloc(pointer, layout) }
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let next = unsafe { System.realloc(pointer, layout, new_size) };
+        let next = unsafe { DLMALLOC.realloc(pointer, layout, new_size) };
         if !next.is_null() {
             if new_size >= layout.size() {
                 let delta = (new_size - layout.size()) as u64;

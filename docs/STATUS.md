@@ -1,6 +1,6 @@
 # Status and limitations
 
-Current as of 2026-12-12. Hardware claims are backed by dated HIL reports under
+Current as of 2026-12-13. Hardware claims are backed by dated HIL reports under
 [hil/](hil/README.md); they describe the recorded build and date, not the
 current tree.
 
@@ -16,14 +16,17 @@ current tree.
 - Production currently runs the **`0.1.2~rc1-r1`** RC package (commit
   `1be90845`). It was restored on 2026-12-12 20:46 after the telemetry-free
   `0.1.2-r1` test failed: that build reached 139 MB VmSize / 117 MB RSS and
-  triggered a guard worker restart at 6 h. Telemetry is ruled out as the
-  cause of the native growth (MEM-002).
+  triggered a guard worker restart at 6 h. Telemetry is ruled out; the cause
+  was the musl default allocator (MEM-002). The tree now uses the pure-Rust
+  `dlmalloc` global allocator, and the 18 732-case replay plateaus at
+  79.8 MB VmSize / 61.9 MB RSS. A fresh telemetry-free router gate is
+  pending.
 - The telemetry-enabled RC self-rebooted on 2026-12-12 under 90+% system
   memory after 14 guard-triggered worker restarts. `0.1.1` (commit `876eac3`,
   package `0.1.1-r1`) and the RC package are the rollback baselines.
 - The public feed still carries `0.1.2~rc1-r1` and `0.1.1-r1`; the final
-  `0.1.2-r1` is not published and is not a candidate until the native leak is
-  understood.
+  `0.1.2-r1` is not published until the 24 h router gate with the allocator
+  fix passes.
 - `bridge/state=online`; the post-rollback RC baseline is about 65 MiB VmSize
   and 42 MiB RSS.
 
