@@ -175,6 +175,14 @@ authorized run. Report migration as completed only after documented production
 cutover and post-migration checks. Release and feed publication are separate
 from production deployment.
 
+Release-candidate rule: every `*-rc*` package is a full validation build. If
+its validation window finds a defect that requires a code change, fix it,
+publish the next candidate (`rc{n+1}`) from the new commit and restart the
+complete validation window from the beginning. Never move or rewrite an
+already published RC tag, and never promote a candidate after a partial
+re-test. If the full window finds no serious defect, promote that exact
+candidate's code to the final telemetry-free release.
+
 ## 10. Repository layout and local state
 
 Keep project-adjacent state inside the repository so a checkout has one

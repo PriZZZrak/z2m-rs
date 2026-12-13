@@ -1,6 +1,6 @@
 # Release plan — 0.1.2 (upstream 2.14.4 parity)
 
-Status: **MEM-002 root cause fixed (2026-12-13); 24 h router gate pending**; final not published. Target release: **0.1.2**.
+Status: **MEM-002 root cause fixed (2026-12-13); `0.1.2-rc2` is next, then a full 24 h gate**; final not published. Target release: **0.1.2**.
 No production change is part of this plan until the deployment gate is
 explicitly authorized.
 
@@ -38,6 +38,13 @@ explicitly authorized.
 3. Publishing a new immutable converter artifact Release is approved.
 4. A spare thermostat or button can be connected for pairing, availability and
    reconnect verification.
+5. Release-candidate rule (operator, 2026-12-13): every RC is a full validation
+   build. A defect found during its window that needs a code change is fixed,
+   released as the next candidate (`rc{n+1}`) and the full window restarts from
+   the beginning. Published RC tags are immutable; a candidate is promoted to
+   the final release only after its complete window passes without serious
+   defects. This supersedes promoting `rc1` after the MEM-002 fix: `rc1` stays
+   published and immutable, and `0.1.2-rc2` starts a new full gate.
 
 ## Target pins
 
@@ -144,10 +151,12 @@ explicitly authorized.
   results are identical across runs and the known failing-fixture count is
   unchanged. Details: [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-root-cause-fixed-router-gate-pending)
   and `backups/20261212-leak-hunt/RESULTS.md`.
-- Next: build the telemetry-free `0.1.2-r1` ipk with the allocator, install it
-  in an authorized window with RC/0.1.1 rollback, and run the 24 h
-  external-memory test. Publishing the final package/Release is the following
-  step; deployment still needs explicit operator authorization.
+- Next: publish `v0.1.2-rc2` from the allocator fix (telemetry-enabled,
+  `0.1.2~rc2-r1`), install it in an authorized window with `rc1`/0.1.1
+  rollback, and restart the full 24 h gate from the beginning. If it passes
+  without serious defects, publish the telemetry-free `v0.1.2`; otherwise fix
+  and repeat with `rc3`. Publishing the final package/Release is the following
+  step; every deployment still needs explicit operator authorization.
 
 ## Work packages
 

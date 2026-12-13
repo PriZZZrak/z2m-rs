@@ -108,7 +108,11 @@ required. For optional
   diagnostics/telemetry code is compiled into the shipped binary. Release
   candidates (`*-rc*` tags) are built with `--features telemetry` for the
   validation window and are published as GitHub prereleases; the final release
-  is telemetry-free.
+  is telemetry-free. Every RC is a full validation build: a defect found in its
+  window that needs a code change is fixed, published as the next candidate
+  (`rc{n+1}`) and the whole window restarts from the beginning. Published RC
+  tags are immutable; only a candidate that passed its full window is promoted
+  to the final release.
 - The feed uses `USIGN_PRIVATE_KEY` and `USIGN_PUBLIC_KEY` repository secrets.
   Set both to the full respective `usign` key files. Never commit the private
   key. The feed update workflows share the `opkg-feed` concurrency group.
