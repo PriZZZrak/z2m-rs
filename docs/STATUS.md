@@ -24,9 +24,10 @@ current tree.
 - The telemetry-enabled RC self-rebooted on 2026-12-12 under 90+% system
   memory after 14 guard-triggered worker restarts. `0.1.1` (commit `876eac3`,
   package `0.1.1-r1`) and the RC package are the rollback baselines.
-- The public feed still carries `0.1.2~rc1-r1` and `0.1.1-r1`; the final
-  `0.1.2-r1` is not published until the 24 h router gate with the allocator
-  fix passes.
+- The public feed carries `0.1.2~rc2-r1` (prerelease, allocator fix,
+  telemetry-enabled), `0.1.2~rc1-r1` and `0.1.1-r1`. Production stays on
+  `rc1` until `rc2` passes the full 24 h gate; the final `0.1.2-r1` is not
+  published before that.
 - `bridge/state=online`; the post-rollback RC baseline is about 65 MiB VmSize
   and 42 MiB RSS.
 

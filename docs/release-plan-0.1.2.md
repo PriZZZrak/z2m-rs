@@ -151,12 +151,17 @@ explicitly authorized.
   results are identical across runs and the known failing-fixture count is
   unchanged. Details: [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-root-cause-fixed-router-gate-pending)
   and `backups/20261212-leak-hunt/RESULTS.md`.
-- Next: publish `v0.1.2-rc2` from the allocator fix (telemetry-enabled,
-  `0.1.2~rc2-r1`), install it in an authorized window with `rc1`/0.1.1
-  rollback, and restart the full 24 h gate from the beginning. If it passes
-  without serious defects, publish the telemetry-free `v0.1.2`; otherwise fix
-  and repeat with `rc3`. Publishing the final package/Release is the following
-  step; every deployment still needs explicit operator authorization.
+- **`0.1.2-rc2` published (2026-12-13):** tag `v0.1.2-rc2` → commit
+  `e83cbaf`; CI run 49121138516 succeeded, the signed feed now carries
+  `0.1.2~rc2-r1` and the GitHub prerelease has the ipk, meta, source archive
+  and `SHA256SUMS`. IPK SHA-256 `b9deeecf…ab2536`; payload binary
+  `080f0f59…5499d5`; source archive `7ecdd939…59728`. The package is the
+  telemetry-enabled validation build.
+- Next: install `0.1.2-rc2` in an authorized window with `rc1`/0.1.1 rollback
+  and restart the full 24 h gate from the beginning. If it passes without
+  serious defects, publish the telemetry-free `v0.1.2`; otherwise fix and
+  repeat with `rc3`. Every deployment still needs explicit operator
+  authorization.
 
 ## Work packages
 
