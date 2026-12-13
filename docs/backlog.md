@@ -119,9 +119,11 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   already matches upstream's `try/catch`; converting the codec to `Result`
   would touch every decode call site. `docs/observability.md` now warns that
   caught panics are included in `panic` events.
-- **Revisit if:** panic telemetry starts hiding real crashes, or the codec is
-  refactored for another reason. Then return a typed error instead of a panic
-  and record it as `error` with the upstream status code.
+- **Revisit if:** panic telemetry starts hiding real crashes, the codec is
+  refactored for another reason, or the fuzzing work in
+  [FUZZ-001](#fuzz-001--coverage-guided-fuzzing-for-untrusted-parsers-planned-for-013)
+  needs the decode path to return typed errors. Then return a typed error
+  instead of a panic and record it as `error` with the upstream status code.
 
 ## MEM-002 — native VmSize/RSS growth (root cause fixed; router gate pending)
 
@@ -183,3 +185,62 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   `/proc`/`bridge/health` test. Publication stays blocked until that passes.
 - **Related:** [MEM-001 replay characterization](evidence/mem-001.md) covers a
   different replay workload; it is not the production leak measurement.
+
+## FUZZ-001 — coverage-guided fuzzing for untrusted parsers (planned for 0.1.3)
+
+**Status: planned for the next release (0.1.3).** Not part of 0.1.2: the rc2
+binary is frozen for the 24 h gate, and any code change now would require a new
+candidate and a full re-test.
+
+- **Why:** the bridge parses byte streams and files it does not author: ZNP
+  frames from serial/TCP, ZCL payloads from devices, OTA images, onboarding
+  ZIPs and MQTT request payloads. A panic or an unbounded allocation on a
+  malformed input is a remote/worker denial of service. Unit tests cover known
+  cases; coverage-guided fuzzing searches the unknown ones.
+- **Tooling:** `cargo-fuzz` (libFuzzer) on the existing nightly toolchain, in a
+  new `fuzz/` crate that is dev-only and never packaged. Build targets for
+  `x86_64-unknown-linux-gnu` (sanitizers and coverage), never the
+  aarch64-musl product target. Keep `panic = "unwind"`; a panic is a finding.
+- **Targets, in priority order:**
+  1. ZNP/UNPI buffer parser in `crates/zigbee-apiarist/src/adapter/z_stack/znp/znp.rs`
+     (SOF resync, length, checksum, trailing bytes) and
+     `ZpiObject::from_unpi_frame`. Invariant: arbitrary bytes never panic,
+     never loop, and memory stays bounded.
+  2. `ZclFrame::from_buffer` / the `try_from_buffer` boundary in
+     `crates/zigbee-apiarist/src/zspec/zcl/zcl_frame.rs`. This will hit the
+     documented panic-based decode paths behind [ZCL-001](#zcl-001--handled-parse-failures-are-recorded-as-panics-low-priority);
+     classify expected unsupported-command panics separately from real
+     out-of-bounds/overflow crashes.
+  3. OTA: `parse_ota_image`, `parse_ota_header`, `parse_ota_sub_element`,
+     `parse_ota_index` in `crates/zigbee-apiarist/src/controller/helpers/ota.rs`
+     (public, pure, user-supplied file).
+  4. Onboarding ZIP: `extract_zip_data_to_data_path` in
+     `crates/z2m-rs/src/util/onboarding.rs`, with a temporary directory and
+     size/entry caps; check path traversal, zip bombs and panics.
+  5. MQTT request boundary: `ParsedTopic::parse_topic` and
+     `parse_message` in `crates/z2m-rs/src/extension/publish.rs`.
+  6. Lower priority: `read_database` / the `index.z2idx1` and lazy-runtime
+     parsers in `converter-artifact`. The source is signed and trusted, but a
+     corrupt cache must fail cleanly.
+- **Seeds and corpus:** start from the committed golden/fixture corpora
+  (ZNP frames, ZCL payloads, OTA images) plus small hand-written seeds; run
+  `cargo fuzz cmin`; commit only minimal regression seeds. Do not derive a
+  committed corpus from the unlicensed Lytko fixture.
+- **CI:** build all targets on PRs, run short bounded jobs
+  (`-max_total_time`) on a schedule, keep crash artifacts and corpora as CI
+  artifacts. A failing target is a bug, not a flaky test.
+- **Acceptance:**
+  - targets for 1–5 build and run from a documented command;
+  - no new crashes after a seeded bounded run (at least several CPU-hours per
+    parser; OTA and ZNP the longest);
+  - every crash triaged: fixed with a regression seed, or documented as
+    unreachable from untrusted input with the reason;
+  - CI job and a short `docs/fuzzing.md` with the commands, corpus policy and
+    triage rule.
+- **Release rule:** a finding reachable from untrusted input is a serious
+  defect. Fix it, add the regression seed, and if an RC window is open publish
+  the next candidate and restart the full window per the release-candidate
+  rule.
+- **Non-goals:** fuzzing `quickjs-oxide` or arbitrary external converter JS
+  (upstream engine scope and an intentional code-execution surface), the async
+  dispatcher, hardware/serial and the signed-artifact trust path.
