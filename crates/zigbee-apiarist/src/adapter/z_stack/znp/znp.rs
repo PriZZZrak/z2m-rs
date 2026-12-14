@@ -6,6 +6,7 @@
 // intentionally mirror `znp.ts` so upstream diffs can be applied line by line.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,8 +52,13 @@ pub struct Znp {
     pub queue: Arc<AsyncMutex>,
     /// Upstream `waitress: Waitress<ZpiObject, WaitressMatcher>`.
     pub waitress: Arc<Waitress<ZpiObject, ZnpWaiterMatcher>>,
-    /// Upstream `received` event payloads (drained by the adapter/controller).
+    /// Test/diagnostic recording of every received object for
+    /// [`Znp::drain_received`]. Empty unless recording was enabled: upstream
+    /// emits the event and keeps no history, and the production adapter
+    /// consumes the broadcast stream. Retaining every frame here leaked the
+    /// whole inbound stream for the process lifetime.
     pub received: Arc<tokio::sync::Mutex<Vec<ZpiObject>>>,
+    received_enabled: Arc<AtomicBool>,
     event_tx: tokio::sync::broadcast::Sender<ZpiObject>,
     dispatcher: Option<tokio::task::JoinHandle<()>>,
 }
@@ -78,6 +84,7 @@ impl Znp {
             queue: Arc::new(AsyncMutex::new()),
             waitress,
             received: Arc::new(tokio::sync::Mutex::new(Vec::new())),
+            received_enabled: Arc::new(AtomicBool::new(false)),
             event_tx: tokio::sync::broadcast::channel(64).0,
             dispatcher: None,
         }
@@ -101,6 +108,7 @@ impl Znp {
         chunk: &[u8],
         waitress: &Waitress<ZpiObject, ZnpWaiterMatcher>,
         received: &tokio::sync::Mutex<Vec<ZpiObject>>,
+        received_enabled: &AtomicBool,
         event_tx: &tokio::sync::broadcast::Sender<ZpiObject>,
     ) {
         input.extend_from_slice(chunk);
@@ -127,6 +135,7 @@ impl Znp {
                 fcs_position,
                 waitress,
                 received,
+                received_enabled,
                 event_tx,
             )
             .await;
@@ -149,6 +158,7 @@ impl Znp {
         fcs_position: usize,
         waitress: &Waitress<ZpiObject, ZnpWaiterMatcher>,
         received: &tokio::sync::Mutex<Vec<ZpiObject>>,
+        received_enabled: &AtomicBool,
         event_tx: &tokio::sync::broadcast::Sender<ZpiObject>,
     ) {
         let Some(frame) = Frame::from_buffer(data_length, fcs_position, buffer) else {
@@ -170,8 +180,12 @@ impl Znp {
                     &object.payload,
                 );
                 waitress.resolve(&object).await;
-                let _ = event_tx.send(object.clone());
-                received.lock().await.push(object);
+                if received_enabled.load(Ordering::Relaxed) {
+                    let _ = event_tx.send(object.clone());
+                    received.lock().await.push(object);
+                } else {
+                    let _ = event_tx.send(object);
+                }
             }
             Err(payload) => {
                 let message = payload
@@ -191,6 +205,7 @@ impl Znp {
             .ok_or_else(|| "Transport did not provide an event stream".to_string())?;
         let waitress = self.waitress.clone();
         let received = self.received.clone();
+        let received_enabled = self.received_enabled.clone();
         let event_tx = self.event_tx.clone();
 
         self.dispatcher = Some(tokio::spawn(async move {
@@ -204,6 +219,7 @@ impl Znp {
                             &chunk,
                             &waitress,
                             &received,
+                            &received_enabled,
                             &event_tx,
                         )
                         .await;
@@ -634,6 +650,12 @@ impl Znp {
         target_matches && transid_matches && state_matches
     }
 
+    /// Enable the test/diagnostic `received` recording. Off in production:
+    /// every received frame would otherwise be retained until drained.
+    pub fn enable_received_recording(&self) {
+        self.received_enabled.store(true, Ordering::Relaxed);
+    }
+
     /// Drain the objects emitted through the upstream `received` event.
     pub async fn drain_received(&self) -> Vec<ZpiObject> {
         std::mem::take(&mut *self.received.lock().await)
@@ -669,7 +691,9 @@ mod tests {
             crate::adapter::transport::TransportOptions::new("/dev/null"),
         );
         transport.attach_serial(reader).expect("attach");
-        (Znp::new(transport), peer)
+        let znp = Znp::new(transport);
+        znp.enable_received_recording();
+        (znp, peer)
     }
 
     #[tokio::test]

@@ -100,6 +100,7 @@ fn spawn_fake_coordinator() -> (AdapterTransport, tokio::task::JoinHandle<()>) {
 async fn open() -> (Znp, tokio::task::JoinHandle<()>) {
     let (transport, server) = spawn_fake_coordinator();
     let mut znp = Znp::new(transport);
+    znp.enable_received_recording();
     znp.open().await.expect("open");
     (znp, server)
 }

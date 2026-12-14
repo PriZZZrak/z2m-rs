@@ -43,6 +43,7 @@ fn make_pair(behavior: Behavior) -> Pair {
     let mut transport = AdapterTransport::new(TransportOptions::new("/dev/null"));
     transport.attach_serial(reader).expect("attach");
     let znp = Znp::new(transport);
+    znp.enable_received_recording();
 
     let peer = tokio::spawn(async move {
         let mut buffer = [0u8; 512];
