@@ -1,6 +1,6 @@
 # Release plan — 0.1.2 (upstream 2.14.4 parity)
 
-Status: **`0.1.2-rc2` 24 h gate failed at 12 h (residual memory ratchet); rolled back to rc1**; rc3 required; final not published. Target release: **0.1.2**.
+Status: **`0.1.2-rc3` 24 h Routerich gate in progress (started 2026-12-14 23:45Z)**; rc2 failed at 12 h; final not published until the gate passes. Target release: **0.1.2**.
 No production change is part of this plan until the deployment gate is
 explicitly authorized.
 
@@ -177,9 +177,19 @@ explicitly authorized.
   Telemetry-free `rc9test` on the router held VmSize flat at 96 MB after a
   one-time converter-worker warm-up; the `mem-probe` build `rc10test` measured
   `bridge-main` flat at 3.16–3.19 MB while the worker lazy-loaded. Local
-  42,000-frame (24 h-equivalent) replay was flat. Next: commit the remaining
-  trim/TLS/gating work, publish `rc3`, and restart the complete 24 h gate.
-  Every deployment still needs explicit operator authorization.
+  42,000-frame (24 h-equivalent) replay was flat. Follow-up `0.1.2-rc10test`
+  confirmed `bridge-main` 3.16–3.38 MB flat over 1 h with JS heap flat and
+  worker bounded by GC cycles (peak ~32.7 MB, GC down to 25.4 MB).
+- **`0.1.2-rc3` published and gate started (2026-12-14/15):** tag
+  `v0.1.2-rc3` → commit `0df9a9f` (code `fd2c7f8`); CI run **49420806351**
+  succeeded; signed feed carries `0.1.2~rc3-r1` (gh-pages `01adeea`) and the
+  GitHub prerelease has the ipk, meta, source archive and `SHA256SUMS`. IPK
+  SHA-256 `aac8269e…10974`; payload binary `4e30e769…d257c`; source archive
+  `0dec7a1f…66e1c`. Installed 2026-12-14 23:45Z (PID **30643**, baseline
+  77.7/54.5 MB, commit `0df9a9f0`, telemetry-enabled, `mem-probe` absent);
+  full 24 h gate running with 2 h/6 h/12 h/24 h checkpoints. Evidence:
+  `backups/20261215-rc3-gate/`. Every deployment still needs explicit
+  operator authorization.
 
 ## Work packages
 

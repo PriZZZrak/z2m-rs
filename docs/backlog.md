@@ -217,8 +217,9 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   the telemetry-free build (`rc9test`) held VmSize flat at 96 MB after
   startup; the telemetry+mem-probe build (`rc10test`, `45ea21c`) showed
   `bridge-main` **3.16–3.19 MB flat** across the worker lazy-load step.
-  The 24 h telemetry-free/RC gate remains to be run before publishing `rc3`
-  and the final `0.1.2`.
+  `0.1.2-rc3` was published from `0df9a9f` (CI run 49420806351) and the full
+  24 h Routerich gate is running; the final `0.1.2` is published only after
+  it passes.
 - **Related:** [MEM-001 replay characterization](evidence/mem-001.md) covers a
   different replay workload; it is not the production leak measurement.
 
