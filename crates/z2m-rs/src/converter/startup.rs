@@ -137,7 +137,7 @@ fn external_converter(data_path: &Path, settings: &Value) -> Result<Vec<PathBuf>
             return Err(format!(
                 "cannot read external converters at {}: {error}",
                 directory.display()
-            ))
+            ));
         }
     };
     let mut files = Vec::new();
@@ -285,6 +285,13 @@ pub async fn install(
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(4);
+    // A ZStack/ZCL write or read may wait up to the 10 s command timeout
+    // (`timeout: 10000` in the ZCL request). The converter runtime's 5 s host
+    // deadline aborted those slow-but-successful commands with "host operation
+    // timeout" during command bursts; let the host deadline outlive the stack
+    // timeout and give the job room to finish either way.
+    dispatcher_config.runtime.host_timeout = Duration::from_secs(15);
+    dispatcher_config.runtime.job_timeout = Duration::from_secs(20);
     // The host deadline must outlive the lane deadline; otherwise the runtime
     // rejects a long interview before the lane can return its explicit error.
     if let Some(seconds) = std::env::var("Z2M_INTERVIEW_TIMEOUT_SECS")
