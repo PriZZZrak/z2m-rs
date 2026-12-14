@@ -182,7 +182,7 @@ Replay with the pinned Virtual Node oracle:
 
 ```sh
 node tools/virtual-node/run.mjs --fixture fixture.json --out node-result.json
-# Rust side: cargo run -p z2m-rs --bin converter_differential -- \\
+# Rust side: cargo run -p z2m-rs --features mem-probe --bin converter_differential -- \\
 #   --fixture fixture.json --out rust-result.json
 node tools/virtual-node/diff.mjs rust-result.json node-result.json
 ```

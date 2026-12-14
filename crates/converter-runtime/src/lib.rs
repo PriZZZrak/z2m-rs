@@ -626,7 +626,10 @@ impl ConverterRuntime {
         self.counters.lock().unwrap().clone()
     }
 
-    /// Benchmark/diagnostics hook: force a full QuickJS GC in the worker.
+    /// Diagnostic-only: run a full QuickJS GC in the worker. Available to
+    /// offline memory probes through the `mem-probe` feature, never in the
+    /// release binary.
+    #[cfg(feature = "mem-probe")]
     pub fn run_gc(&self) -> Result<(), String> {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         self.tx
@@ -799,6 +802,7 @@ enum Command {
         id: JobId,
     },
     Wake,
+    #[cfg(feature = "mem-probe")]
     Gc {
         reply: mpsc::SyncSender<Result<(), String>>,
     },
@@ -1482,6 +1486,7 @@ impl Worker {
                         self.cancel(id);
                         worked = true;
                     }
+                    #[cfg(feature = "mem-probe")]
                     Ok(Command::Gc { reply }) => {
                         let result = self
                             .runtime
@@ -1533,6 +1538,7 @@ impl Worker {
                     Ok(Command::Cancel { id }) => {
                         self.cancel(id);
                     }
+                    #[cfg(feature = "mem-probe")]
                     Ok(Command::Gc { reply }) => {
                         let result = self
                             .runtime

@@ -207,7 +207,9 @@ impl ConverterDispatcher {
         self.runtime.lock().unwrap().metrics()
     }
 
-    /// Benchmark/diagnostics hook: force a full QuickJS GC in the worker.
+    /// Diagnostic-only: force a QuickJS GC from the offline differential.
+    /// Compiled only with the `mem-probe` feature.
+    #[cfg(feature = "mem-probe")]
     pub fn force_gc(&self) -> Result<(), String> {
         self.runtime.lock().unwrap().run_gc()
     }

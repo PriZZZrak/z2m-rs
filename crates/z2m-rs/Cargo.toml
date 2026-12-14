@@ -31,7 +31,15 @@ libc = "0.2"
 
 [features]
 converter-probe = []
+# Offline leak/memory probes: adds diagnostic-only runtime commands (explicit
+# GC) to the library. Never enabled in the release package build.
+mem-probe = ["converter-runtime/mem-probe"]
 telemetry = []
+
+[[bin]]
+name = "converter_differential"
+path = "src/bin/converter_differential.rs"
+required-features = ["mem-probe"]
 
 [[bin]]
 name = "converter_bridge_probe"

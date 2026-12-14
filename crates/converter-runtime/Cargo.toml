@@ -8,6 +8,11 @@ publish = false
 
 # Minimal converter runtime prototype. Not a production bridge integration.
 
+[features]
+# Diagnostics-only worker commands (explicit GC) used by offline memory probes.
+# Never enabled for the shipped bridge binary.
+mem-probe = []
+
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 quickjs-oxide = "=0.5.0"
