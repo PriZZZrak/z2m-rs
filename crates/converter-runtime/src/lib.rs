@@ -21,6 +21,9 @@ use quickjs_oxide::engine::api::core::{
 use quickjs_oxide_host::SystemHost;
 use serde_json::Value as Json;
 
+#[cfg(feature = "mem-probe")]
+pub mod alloc_metrics;
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -376,6 +379,8 @@ impl ConverterRuntime {
         let join = thread::Builder::new()
             .name("converter-js-worker".into())
             .spawn(move || {
+                #[cfg(feature = "mem-probe")]
+                crate::alloc_metrics::register_current("converter-js-worker");
                 let worker = Worker::new(
                     config,
                     bootstrap,
@@ -420,6 +425,8 @@ impl ConverterRuntime {
         let supervisor = thread::Builder::new()
             .name("converter-supervisor".into())
             .spawn(move || {
+                #[cfg(feature = "mem-probe")]
+                crate::alloc_metrics::register_current("converter-supervisor");
                 loop {
                     if supervisor_stop_thread.load(Ordering::Relaxed) {
                         return;

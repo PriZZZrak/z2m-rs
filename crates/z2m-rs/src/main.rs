@@ -1,6 +1,9 @@
 // Original: .upstream/zigbee2mqtt/index.js (entrypoint)
 // Upstream revision: zigbee2mqtt 2.14.3 (3c841fdf).
 
+use std::alloc::{GlobalAlloc, Layout};
+#[cfg(feature = "telemetry")]
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -119,11 +122,203 @@ fn spawn_serial_watchdog(zigbee: Arc<Zigbee>) {
 /// and in the offline replay while the JS heap and Rust live bytes stayed
 /// flat. dlmalloc, a pure-Rust allocator, plateaus after warm-up. See
 /// `backups/20261212-leak-hunt/RESULTS.md`.
+///
+/// The wrapper adds a periodic `trim` so freed pages return to the OS instead
+/// of accumulating for the process lifetime. That trim is a product fix and is
+/// compiled into release builds. The live/peak allocation accounting is
+/// diagnostics only: it is gated behind `telemetry` so the telemetry-free
+/// release binary neither pays the atomics nor exposes the fields.
+struct TrimDlmalloc(Mutex<dlmalloc::Dlmalloc>);
+
+#[cfg(feature = "telemetry")]
+static ALLOC_LIVE_BYTES: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "telemetry")]
+static ALLOC_PEAK_BYTES: AtomicU64 = AtomicU64::new(0);
+
+impl TrimDlmalloc {
+    fn lock(&self) -> std::sync::MutexGuard<'_, dlmalloc::Dlmalloc> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+#[cfg(feature = "telemetry")]
+fn alloc_live_add(bytes: u64) {
+    let live = ALLOC_LIVE_BYTES.fetch_add(bytes, Ordering::Relaxed) + bytes;
+    ALLOC_PEAK_BYTES.fetch_max(live, Ordering::Relaxed);
+}
+
+#[cfg(feature = "telemetry")]
+fn alloc_live_sub(bytes: u64) {
+    let _ = ALLOC_LIVE_BYTES.try_update(Ordering::Relaxed, Ordering::Relaxed, |live| {
+        Some(live.saturating_sub(bytes))
+    });
+}
+
+/// Live bytes requested from the global allocator (diagnostics only).
+#[cfg(feature = "telemetry")]
+fn alloc_live_bytes() -> u64 {
+    ALLOC_LIVE_BYTES.load(Ordering::Relaxed)
+}
+
+/// High-water mark of [`alloc_live_bytes`] (diagnostics only).
+#[cfg(feature = "telemetry")]
+fn alloc_peak_bytes() -> u64 {
+    ALLOC_PEAK_BYTES.load(Ordering::Relaxed)
+}
+
+/// Release free memory at the top of the dlmalloc heap back to the OS.
+fn alloc_trim() -> bool {
+    let mut alloc = ALLOC.lock();
+    unsafe { alloc.trim(0) }
+}
+
+#[cfg(feature = "mem-probe")]
+const TAG_HEADER: usize = 16;
+
+impl TrimDlmalloc {
+    /// Allocate with a 16-byte header recording the owning thread slot, so a
+    /// block freed by another thread is still charged to its allocator. The
+    /// requested pointer is aligned to `layout.align()`; the base allocation
+    /// carries up to one extra alignment of padding.
+    #[cfg(feature = "mem-probe")]
+    unsafe fn alloc_tagged(&self, layout: Layout) -> *mut u8 {
+        let align = layout.align().max(TAG_HEADER);
+        let Some(total) = layout.size().checked_add(align) else {
+            return std::ptr::null_mut();
+        };
+        let base = {
+            let mut alloc = self.lock();
+            unsafe { alloc.malloc(total, align) }
+        };
+        if base.is_null() {
+            return base;
+        }
+        let start = (base as usize + TAG_HEADER + align - 1) & !(align - 1);
+        let shift = start - base as usize;
+        let header = (start - TAG_HEADER) as *mut u64;
+        let slot = converter_runtime::alloc_metrics::current_slot();
+        unsafe {
+            header.write(shift as u64);
+            header.add(1).write(slot as u64);
+        }
+        #[cfg(feature = "telemetry")]
+        alloc_live_add(layout.size() as u64);
+        converter_runtime::alloc_metrics::add_to(slot, layout.size());
+        start as *mut u8
+    }
+
+    #[cfg(feature = "mem-probe")]
+    unsafe fn dealloc_tagged(&self, pointer: *mut u8, layout: Layout) {
+        let header = unsafe { (pointer as *const u64).sub(2) };
+        let shift = unsafe { header.read() } as usize;
+        let slot = unsafe { header.add(1).read() } as usize;
+        let align = layout.align().max(TAG_HEADER);
+        let base = unsafe { pointer.sub(shift) };
+        {
+            let mut alloc = self.lock();
+            unsafe { alloc.free(base, layout.size() + shift, align) };
+        }
+        #[cfg(feature = "telemetry")]
+        alloc_live_sub(layout.size() as u64);
+        converter_runtime::alloc_metrics::sub_from(slot, layout.size());
+    }
+
+    /// Reallocating moves ownership to the current thread; the old block is
+    /// released from the slot that allocated it.
+    #[cfg(feature = "mem-probe")]
+    unsafe fn realloc_tagged(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let new_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };
+        let next = unsafe { self.alloc_tagged(new_layout) };
+        if !next.is_null() {
+            unsafe {
+                std::ptr::copy_nonoverlapping(pointer, next, layout.size().min(new_size));
+                self.dealloc_tagged(pointer, layout);
+            }
+        }
+        next
+    }
+}
+
+unsafe impl GlobalAlloc for TrimDlmalloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        #[cfg(feature = "mem-probe")]
+        {
+            unsafe { self.alloc_tagged(layout) }
+        }
+        #[cfg(not(feature = "mem-probe"))]
+        {
+            let pointer = {
+                let mut alloc = self.lock();
+                unsafe { alloc.malloc(layout.size(), layout.align()) }
+            };
+            if !pointer.is_null() {
+                #[cfg(feature = "telemetry")]
+                alloc_live_add(layout.size() as u64);
+            }
+            pointer
+        }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        #[cfg(feature = "mem-probe")]
+        {
+            unsafe { self.dealloc_tagged(pointer, layout) }
+        }
+        #[cfg(not(feature = "mem-probe"))]
+        {
+            {
+                let mut alloc = self.lock();
+                unsafe { alloc.free(pointer, layout.size(), layout.align()) };
+            }
+            #[cfg(feature = "telemetry")]
+            alloc_live_sub(layout.size() as u64);
+        }
+    }
+
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        #[cfg(feature = "mem-probe")]
+        {
+            unsafe { self.realloc_tagged(pointer, layout, new_size) }
+        }
+        #[cfg(not(feature = "mem-probe"))]
+        {
+            let next = {
+                let mut alloc = self.lock();
+                unsafe { alloc.realloc(pointer, layout.size(), layout.align(), new_size) }
+            };
+            if !next.is_null() {
+                #[cfg(feature = "telemetry")]
+                if new_size >= layout.size() {
+                    alloc_live_add((new_size - layout.size()) as u64);
+                } else {
+                    alloc_live_sub((layout.size() - new_size) as u64);
+                }
+            }
+            next
+        }
+    }
+}
+
 #[global_allocator]
-static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
+static ALLOC: TrimDlmalloc = TrimDlmalloc(Mutex::new(dlmalloc::Dlmalloc::new()));
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    // Return freed dlmalloc pages to the OS; without this the high-water mark
+    // of a transient burst is retained for the process lifetime.
+    #[cfg(feature = "mem-probe")]
+    converter_runtime::alloc_metrics::register_current("bridge-main");
+    std::thread::Builder::new()
+        .name("alloc-trim".to_owned())
+        .spawn(|| {
+            #[cfg(feature = "mem-probe")]
+            converter_runtime::alloc_metrics::register_current("alloc-trim");
+            loop {
+                std::thread::sleep(Duration::from_secs(60));
+                let _ = alloc_trim();
+            }
+        })
+        .ok();
     z2m_rs::util::hil_evidence::init();
     zigbee_apiarist::utils::diagnostics::set_frame_hook(std::sync::Arc::new(|direction, bytes| {
         z2m_rs::util::hil_evidence::znp_frame(direction, bytes)
@@ -293,6 +488,8 @@ async fn main() {
                             "response_backpressure": runtime.response_backpressure,
                             "gc_collections": runtime.gc_collections,
                             "gc_max_pause_ms": runtime.gc_max_pause_ms,
+                            "rust_alloc_live_bytes": alloc_live_bytes(),
+                            "rust_alloc_peak_bytes": alloc_peak_bytes(),
                         });
                     }
                 }
@@ -308,6 +505,14 @@ async fn main() {
                     json!(z2m_rs::util::hil_evidence::telemetry_shipped());
                 snapshot["telemetry_failures"] =
                     json!(z2m_rs::util::hil_evidence::telemetry_failures());
+                #[cfg(feature = "mem-probe")]
+                {
+                    let threads: Vec<Value> = converter_runtime::alloc_metrics::snapshot()
+                        .into_iter()
+                        .map(|(thread, live)| json!({"thread": thread, "live_bytes": live}))
+                        .collect();
+                    snapshot["alloc_threads"] = json!(threads);
+                }
                 z2m_rs::util::hil_evidence::runtime_snapshot(snapshot);
             }
         });
@@ -431,5 +636,27 @@ mod tests {
         assert!(serial_watchdog_due(1_600_000, 1_000_000, 600));
         assert!(serial_watchdog_due(1_000_000, 0, 600));
         assert!(!serial_watchdog_due(1_000_000, 0, 0));
+    }
+}
+
+#[cfg(all(test, feature = "mem-probe"))]
+mod alloc_probe_tests {
+    #[repr(align(256))]
+    struct Aligned([u8; 4096]);
+
+    #[test]
+    fn tagged_allocator_roundtrips_reallocs_and_alignment() {
+        for size in [0usize, 1, 7, 16, 17, 1024, 4096, 1 << 20] {
+            let mut value = vec![0xA5u8; size];
+            assert!(value.iter().all(|byte| *byte == 0xA5));
+            value.resize(size + 100, 0x5A);
+            assert!(value.iter().take(size).all(|byte| *byte == 0xA5));
+            assert!(value.iter().skip(size).all(|byte| *byte == 0x5A));
+            value.shrink_to_fit();
+            drop(value);
+        }
+        let aligned = Box::new(Aligned([0x11; 4096]));
+        assert_eq!(aligned.0[0], 0x11);
+        assert_eq!((&*aligned as *const Aligned as usize) % 256, 0);
     }
 }

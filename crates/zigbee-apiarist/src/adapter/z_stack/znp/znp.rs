@@ -697,6 +697,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn received_recording_is_opt_in() {
+        let (reader, mut peer) = serial2_tokio::SerialPort::pair().expect("pair");
+        let mut transport = AdapterTransport::new(
+            crate::adapter::transport::TransportOptions::new("/dev/null"),
+        );
+        transport.attach_serial(reader).expect("attach");
+        let mut znp = Znp::new(transport);
+        let mut events = znp.subscribe();
+        znp.start_dispatcher().expect("dispatcher");
+        let frame = Frame::new(
+            Type::SRSP,
+            Subsystem::SYS,
+            0x02,
+            vec![0x01, 0x02, 0x03, 0x04, 0x05, 0x01, 0x01, 0x01, 0x01],
+            0,
+            0,
+        );
+        tokio::io::AsyncWriteExt::write_all(&mut peer, &frame.to_buffer())
+            .await
+            .expect("write");
+
+        let object = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .expect("received event")
+            .expect("broadcast still open");
+        assert_eq!(object.command.name, "version");
+        // Production keeps recording off: the broadcast stream is delivered
+        // without retaining the received object for the process lifetime.
+        assert!(znp.drain_received().await.is_empty());
+    }
+
+    #[tokio::test]
     async fn parses_a_srsp_frame() {
         let (mut znp, mut peer) = attached_znp();
         znp.start_dispatcher().expect("dispatcher");

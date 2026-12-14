@@ -19,7 +19,7 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use rustls::pki_types::ServerName;
@@ -65,6 +65,11 @@ struct Telemetry {
     spool: PathBuf,
     max_spool: u64,
     ca: Option<PathBuf>,
+    /// The TLS client configuration is built once per process: rebuilding the
+    /// root store and client config for every post churned large transient
+    /// allocations while the local collector receives a batch every few
+    /// seconds.
+    tls: OnceLock<Arc<rustls::ClientConfig>>,
 }
 
 fn control() -> &'static RwLock<Control> {
@@ -133,7 +138,11 @@ fn sink() -> Option<&'static Sink> {
             let telemetry = telemetry.clone().unwrap();
             std::thread::Builder::new()
                 .name("telemetry".to_owned())
-                .spawn(move || shipper(telemetry, remote_rx))
+                .spawn(move || {
+                    #[cfg(feature = "mem-probe")]
+                    converter_runtime::alloc_metrics::register_current("telemetry-shipper");
+                    shipper(telemetry, remote_rx)
+                })
                 .ok();
             remote_tx
         });
@@ -141,6 +150,8 @@ fn sink() -> Option<&'static Sink> {
         std::thread::Builder::new()
             .name("diagnostics".to_owned())
             .spawn(move || {
+                #[cfg(feature = "mem-probe")]
+                converter_runtime::alloc_metrics::register_current("diagnostics-writer");
                 writer(
                     path,
                     max_bytes,
@@ -187,6 +198,7 @@ fn telemetry_config() -> Option<Telemetry> {
             .and_then(|value| value.parse().ok())
             .unwrap_or(512 * 1024),
         ca: std::env::var_os("Z2M_TELEMETRY_CA").map(PathBuf::from),
+        tls: OnceLock::new(),
     })
 }
 
@@ -842,6 +854,36 @@ fn shipper(config: Telemetry, receiver: Receiver<String>) {
     }
 }
 
+impl Telemetry {
+    fn tls(&self) -> Result<Arc<rustls::ClientConfig>, String> {
+        if let Some(tls) = self.tls.get() {
+            return Ok(Arc::clone(tls));
+        }
+        let _ = rustls::crypto::CryptoProvider::install_default(rustls_rustcrypto::provider());
+        let provider = Arc::new(rustls_rustcrypto::provider());
+        let mut roots = RootCertStore::empty();
+        for cert in rustls_native_certs::load_native_certs().certs {
+            let _ = roots.add(cert);
+        }
+        if let Some(ca) = &self.ca {
+            let mut reader = std::io::BufReader::new(
+                std::fs::File::open(ca).map_err(|error| error.to_string())?,
+            );
+            for cert in rustls_pemfile::certs(&mut reader) {
+                roots
+                    .add(cert.map_err(|error| error.to_string())?)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        let tls = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|error| error.to_string())?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Ok(Arc::clone(self.tls.get_or_init(|| Arc::new(tls))))
+    }
+}
+
 fn post_ndjson(config: &Telemetry, body: &str) -> Result<(), String> {
     let (host, port, path) = parse_https(&config.url)?;
     let address = (host.as_str(), port)
@@ -855,29 +897,9 @@ fn post_ndjson(config: &Telemetry, body: &str) -> Result<(), String> {
         .set_read_timeout(Some(Duration::from_secs(10)))
         .and_then(|_| socket.set_write_timeout(Some(Duration::from_secs(10))))
         .map_err(|error| error.to_string())?;
-    let _ = rustls::crypto::CryptoProvider::install_default(rustls_rustcrypto::provider());
-    let provider = std::sync::Arc::new(rustls_rustcrypto::provider());
-    let mut roots = RootCertStore::empty();
-    for cert in rustls_native_certs::load_native_certs().certs {
-        let _ = roots.add(cert);
-    }
-    if let Some(ca) = &config.ca {
-        let mut reader =
-            std::io::BufReader::new(std::fs::File::open(ca).map_err(|error| error.to_string())?);
-        for cert in rustls_pemfile::certs(&mut reader) {
-            roots
-                .add(cert.map_err(|error| error.to_string())?)
-                .map_err(|error| error.to_string())?;
-        }
-    }
-    let tls = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|error| error.to_string())?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let tls = config.tls()?;
     let server = ServerName::try_from(host.clone()).map_err(|error| error.to_string())?;
-    let connection = ClientConnection::new(std::sync::Arc::new(tls), server)
-        .map_err(|error| error.to_string())?;
+    let connection = ClientConnection::new(tls, server).map_err(|error| error.to_string())?;
     let mut stream = StreamOwned::new(connection, socket);
     let authorization = if config.token.is_empty() {
         String::new()

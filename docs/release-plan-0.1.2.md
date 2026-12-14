@@ -169,10 +169,17 @@ explicitly authorized.
   VmSize and produced a real 3 h plateau, but the residual growth under the
   real telemetry-enabled workload is not eliminated. Evidence:
   `backups/20261213-rc2-gate/`.
-- Next: diagnose the residual growth (full 20 h diverse trace replay,
-  telemetry-free build comparison, allocator high-water/trim), fix it, publish
-  `rc3`, and restart the complete 24 h gate. Every deployment still needs
-  explicit operator authorization.
+- **Residual leak root cause and fix (2026-12-15):** `Znp::received` retained
+  every parsed inbound ZNP object (2,416.5 B/frame; production never drained
+  it). Local fake-ZNP benchmark matched the router's `bridge-main` growth at
+  ~95% (4.11 MB/h projected vs 3.92 MB/h observed). `45ea21c` makes the
+  recording opt-in and removes the per-frame retention in production.
+  Telemetry-free `rc9test` on the router held VmSize flat at 96 MB after a
+  one-time converter-worker warm-up; the `mem-probe` build `rc10test` measured
+  `bridge-main` flat at 3.16–3.19 MB while the worker lazy-loaded. Local
+  42,000-frame (24 h-equivalent) replay was flat. Next: commit the remaining
+  trim/TLS/gating work, publish `rc3`, and restart the complete 24 h gate.
+  Every deployment still needs explicit operator authorization.
 
 ## Work packages
 

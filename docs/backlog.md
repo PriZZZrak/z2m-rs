@@ -190,6 +190,35 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   20 h trace, compare a telemetry-free build, and check allocator high-water;
   then fix and publish `rc3` with a full new gate. Publication stays blocked.
   Evidence: `backups/20261213-rc2-gate/`.
+- **Root cause of residual rc2 growth (2026-12-15):** `Znp::received` in
+  `crates/zigbee-apiarist/src/adapter/z_stack/znp/znp.rs`. `on_frame` pushed
+  every parsed inbound ZPI object into a `Vec` that production never drained
+  (the real adapter consumes the broadcast `subscribe()` stream). The local
+  fake-ZNP benchmark of the real `Znp` → `Controller` → all 13 extensions
+  reproduced the router's `bridge-main` slope: **2,416.5 B per inbound frame**;
+  draining released all 4.6 MiB retained after 2,000 frames. Router inbound
+  traffic (~1,700 frames/h) gives **4.11 MB/h** versus observed `bridge-main`
+  growth of **18.0 − 3.3 MB over 3.75 h = 3.92 MB/h** — **~95% match**.
+  Frontend, HA/state/publish/MQTT, telemetry/diagnostics and direct
+  controller/event-bus probes were flat; the serial host loop hang was a
+  separate bug fixed in `946ebc9` with deadline/timeout changes in `770a526`.
+- **Fix (2026-12-15):** `45ea21c` makes `Znp::received` recording opt-in
+  (`enable_received_recording()`, tests only); production sends the object
+  directly on the broadcast channel without retaining or cloning it. A local
+  regression test asserts the default mode leaves the recording empty. The
+  release allocator adds periodic `dlmalloc::trim` (product path), telemetry
+  and per-thread `mem-probe` counters are feature-gated (telemetry-free
+  release marker scan: zero occurrences), and telemetry reuses one rustls
+  `ClientConfig` instead of rebuilding it per post.
+  Extended local verification: 42,000 fake-ZNP frames (24 h-equivalent volume)
+  kept main live flat at 1.667 → 1.676 MiB (±0.01); the QuickJS fixture worker
+  oscillated without upward trend and released on shutdown; State::save,
+  Database::write, Health and frontend broadcasts were flat. On the router,
+  the telemetry-free build (`rc9test`) held VmSize flat at 96 MB after
+  startup; the telemetry+mem-probe build (`rc10test`, `45ea21c`) showed
+  `bridge-main` **3.16–3.19 MB flat** across the worker lazy-load step.
+  The 24 h telemetry-free/RC gate remains to be run before publishing `rc3`
+  and the final `0.1.2`.
 - **Related:** [MEM-001 replay characterization](evidence/mem-001.md) covers a
   different replay workload; it is not the production leak measurement.
 
