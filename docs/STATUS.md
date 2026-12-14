@@ -25,9 +25,11 @@ current tree.
   memory after 14 guard-triggered worker restarts. `0.1.1` (commit `876eac3`,
   package `0.1.1-r1`) and the RC package are the rollback baselines.
 - The public feed carries `0.1.2~rc2-r1` (prerelease, allocator fix,
-  telemetry-enabled), `0.1.2~rc1-r1` and `0.1.1-r1`. Production stays on
-  `rc1` until `rc2` passes the full 24 h gate; the final `0.1.2-r1` is not
-  published before that.
+  telemetry-enabled), `0.1.2~rc1-r1` and `0.1.1-r1`. The rc2 24 h gate failed
+  at 12 h: memory reached 128.6/102.6 MB with a slow residual ratchet, so the
+  router was rolled back to `rc1` on 2026-12-14 08:39 +04. Production runs
+  `rc1`; `rc3` is required after the residual growth is fixed, and the final
+  `0.1.2-r1` is not published before a full new gate.
 - `bridge/state=online`; the post-rollback RC baseline is about 65 MiB VmSize
   and 42 MiB RSS.
 

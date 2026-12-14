@@ -42,7 +42,7 @@ Notes:
   replay memory matches production. The router and the replay are musl
   builds, where the default allocator grew RSS per converter job while the JS
   heap and Rust live bytes stayed flat. See
-  [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-root-cause-fixed-router-gate-pending).
+  [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-partially-fixed-rc2-gate-failed-rc3-planned).
 - No `*-sys`, `cc`, `bindgen` or `cmake` build dependency exists in the
   workspace tree as of 2026-12-13:
   ```bash

@@ -125,7 +125,7 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   needs the decode path to return typed errors. Then return a typed error
   instead of a panic and record it as `error` with the upstream status code.
 
-## MEM-002 — native VmSize/RSS growth (root cause fixed; router gate pending)
+## MEM-002 — native VmSize/RSS growth (partially fixed; rc2 gate failed, rc3 planned)
 
 - **Observed on 0.1.1** (session `z2m-7518-1796929767109`, retained samples
   08:26–12:44Z): JS heap flat at ~9.1 MB while VmSize rose from 142.2 MB to a
@@ -180,9 +180,16 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   still rising. Two runs produced identical differential results; the
   pre-existing failing-fixture count is unchanged. No C/C++/assembly library
   was added.
-- **Remaining gate:** build the telemetry-free `0.1.2-r1` package with the
-  allocator, install it in an authorized window, and run the 24 h
-  `/proc`/`bridge/health` test. Publication stays blocked until that passes.
+- **rc2 router gate failed (2026-12-14):** the dlmalloc build plateaued for
+  3 h at 93.6/71.6 MB, then stepped to 98.6 and 102.9 MB and kept growing
+  slowly: 111.5/89.2 MB at 6 h and **128.6/102.6 MB at 12 h** (~+2.8 MB/h),
+  with no guard restart. Rolled back to rc1 at 08:39 +04. The early curve and
+  VmSize are better than rc1, but a residual ratchet remains under the real
+  telemetry-enabled workload; the 18 732-case replay (15-min fixture repeated)
+  was flat and did not cover 20 h of distinct traffic. Next: replay the full
+  20 h trace, compare a telemetry-free build, and check allocator high-water;
+  then fix and publish `rc3` with a full new gate. Publication stays blocked.
+  Evidence: `backups/20261213-rc2-gate/`.
 - **Related:** [MEM-001 replay characterization](evidence/mem-001.md) covers a
   different replay workload; it is not the production leak measurement.
 

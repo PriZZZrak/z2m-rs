@@ -1,6 +1,6 @@
 # Release plan — 0.1.2 (upstream 2.14.4 parity)
 
-Status: **MEM-002 root cause fixed (2026-12-13); `0.1.2-rc2` is next, then a full 24 h gate**; final not published. Target release: **0.1.2**.
+Status: **`0.1.2-rc2` 24 h gate failed at 12 h (residual memory ratchet); rolled back to rc1**; rc3 required; final not published. Target release: **0.1.2**.
 No production change is part of this plan until the deployment gate is
 explicitly authorized.
 
@@ -16,7 +16,7 @@ explicitly authorized.
   Routerich for a 24 h gate, but the gate was **aborted on 2026-12-12** when
   the router self-rebooted under 90+% system memory after 14 guard-triggered
   worker restarts. The shared native growth is tracked as
-  [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-root-cause-fixed-router-gate-pending) and
+  [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-partially-fixed-rc2-gate-failed-rc3-planned) and
   is not a 0.1.2 regression, but the RC cannot pass the 24 h gate.
 - The collected telemetry is archived under `backups/`. A telemetry-free
   `0.1.2-r1` was built and installed locally without publishing to isolate
@@ -149,7 +149,7 @@ explicitly authorized.
   61.9 MB RSS from the 1 000-case warm-up to the end; the pre-fix callable
   build reached 105.2/83.5 MB at 18 000 and was still rising. Differential
   results are identical across runs and the known failing-fixture count is
-  unchanged. Details: [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-root-cause-fixed-router-gate-pending)
+  unchanged. Details: [MEM-002](backlog.md#mem-002--native-vmsizerss-growth-partially-fixed-rc2-gate-failed-rc3-planned)
   and `backups/20261212-leak-hunt/RESULTS.md`.
 - **`0.1.2-rc2` published (2026-12-13):** tag `v0.1.2-rc2` → commit
   `e83cbaf`; CI run 49121138516 succeeded, the signed feed now carries
@@ -157,11 +157,22 @@ explicitly authorized.
   and `SHA256SUMS`. IPK SHA-256 `b9deeecf…ab2536`; payload binary
   `080f0f59…5499d5`; source archive `7ecdd939…59728`. The package is the
   telemetry-enabled validation build.
-- Next: install `0.1.2-rc2` in an authorized window with `rc1`/0.1.1 rollback
-  and restart the full 24 h gate from the beginning. If it passes without
-  serious defects, publish the telemetry-free `v0.1.2`; otherwise fix and
-  repeat with `rc3`. Every deployment still needs explicit operator
-  authorization.
+- **`0.1.2-rc2` gate failed (2026-12-14):** installed 2026-12-13 20:35 +04.
+  Memory was flat at 93.6/71.6 MB for 3 h after warm-up, then stepped up
+  (98.6 at 20:02Z, 102.9 at 22:17Z) and continued to grow slowly:
+  111.5/89.2 MB at 6 h, 128.6/102.6 MB at 12 h, roughly +2.8 MB/h, with no
+  guard restart or PID change and the bridge online throughout. RSS crossed
+  the 100 MB interim threshold, so the gate was stopped instead of running
+  into the guard band. Rolled back to `0.1.2~rc1-r1` with
+  `--force-downgrade` (plain opkg refuses the downgrade); PID 26126,
+  `1be90845`, online, baseline 64.9/41.7 MB. The dlmalloc fix reduced early
+  VmSize and produced a real 3 h plateau, but the residual growth under the
+  real telemetry-enabled workload is not eliminated. Evidence:
+  `backups/20261213-rc2-gate/`.
+- Next: diagnose the residual growth (full 20 h diverse trace replay,
+  telemetry-free build comparison, allocator high-water/trim), fix it, publish
+  `rc3`, and restart the complete 24 h gate. Every deployment still needs
+  explicit operator authorization.
 
 ## Work packages
 
