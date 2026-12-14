@@ -821,6 +821,10 @@ struct PendingHost {
     capability: PromiseCapability,
     sent_at: Instant,
     deadline: Instant,
+    /// Host op name and device for the timeout diagnostic. Bounded by the
+    /// pending-op cap; the converter error names which operation hung.
+    op: String,
+    device: String,
 }
 
 struct PendingHosts {
@@ -1276,6 +1280,7 @@ impl Worker {
                     ));
                 }
                 let device = parsed["device"].as_str().unwrap_or("").to_owned();
+                let op = parsed["op"].as_str().unwrap_or("").to_owned();
                 let timeout = if parsed["op"].as_str() == Some("interview") {
                     interview_host_timeout
                 } else {
@@ -1308,6 +1313,8 @@ impl Worker {
                             capability,
                             sent_at: Instant::now(),
                             deadline: Instant::now() + timeout,
+                            op: op.clone(),
+                            device: device.clone(),
                         },
                     );
                     id
@@ -2108,9 +2115,16 @@ impl Worker {
                         job.state = JobState::Running;
                     }
                 }
+                let message = format!(
+                    "host operation timeout (op={} device={})",
+                    pending.op, pending.device
+                );
                 let _ = pending.capability.reject(
                     &mut self.context,
-                    Value::String(JsString::try_from_utf8("host operation timeout").unwrap()),
+                    Value::String(
+                        JsString::try_from_utf8(&message)
+                            .unwrap_or_else(|_| JsString::from_static("host operation timeout")),
+                    ),
                 );
                 let _ = self.runtime.run_jobs();
             }

@@ -270,22 +270,41 @@ impl ConverterDispatcher {
 
         let runtime = Arc::clone(&self.runtime);
         let transport = Arc::clone(&self.transport);
+        let host_timeout = self.config.runtime.host_timeout;
+        let interview_timeout = self.config.runtime.interview_host_timeout;
         let host_task = tokio::spawn(async move {
+            // Upstream calls adapter requests as independent async operations;
+            // a slow or stuck request must not block unrelated reports or
+            // commands. Each request runs in its own task with its own
+            // deadline; outstanding operations stay bounded by the runtime's
+            // max_pending_host_ops and the bounded request channel.
+            let host_deadline = host_timeout
+                .saturating_sub(Duration::from_millis(500))
+                .max(Duration::from_millis(100));
+            let interview_deadline = interview_timeout
+                .saturating_sub(Duration::from_millis(500))
+                .max(Duration::from_millis(100));
             while let Some(request) = host_rx.recv().await {
                 crate::util::hil_evidence::host_request(&request.device, &request.operation);
-                if crate::converter::transport::is_interview_operation(&request.operation) {
-                    // `device.interview` waits on the bridge interview lane.
-                    // Keep the serial host loop free for reports/host reads.
-                    let transport = Arc::clone(&transport);
-                    let runtime = Arc::clone(&runtime);
-                    tokio::spawn(async move {
-                        let result = transport.execute(&request).await;
-                        respond_host(&runtime, &request, result).await;
-                    });
-                    continue;
-                }
-                let result = transport.execute(&request).await;
-                respond_host(&runtime, &request, result).await;
+                let transport = Arc::clone(&transport);
+                let runtime = Arc::clone(&runtime);
+                let (deadline, label) =
+                    if crate::converter::transport::is_interview_operation(&request.operation) {
+                        (interview_deadline, "interview operation")
+                    } else {
+                        (host_deadline, "host operation")
+                    };
+                tokio::spawn(async move {
+                    let result =
+                        match tokio::time::timeout(deadline, transport.execute(&request)).await {
+                            Ok(result) => result,
+                            Err(_) => HostResult::Err(format!(
+                                "{label} timed out in the bridge after {}s",
+                                deadline.as_secs()
+                            )),
+                        };
+                    respond_host(&runtime, &request, result).await;
+                });
             }
         });
         *self.host_task.lock().unwrap() = Some(host_task);
