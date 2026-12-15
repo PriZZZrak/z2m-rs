@@ -217,11 +217,78 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   the telemetry-free build (`rc9test`) held VmSize flat at 96 MB after
   startup; the telemetry+mem-probe build (`rc10test`, `45ea21c`) showed
   `bridge-main` **3.16–3.19 MB flat** across the worker lazy-load step.
-  `0.1.2-rc3` was published from `0df9a9f` (CI run 49420806351) and the full
-  24 h Routerich gate is running; the final `0.1.2` is published only after
-  it passes.
+  `0.1.2-rc3` was published from `0df9a9f` (CI run 49420806351); after the
+  host reboot (external co-tenant memory pressure) rc3 was observed flat
+  across both windows and the operator authorized final promotion/deployment.
+  Final telemetry-free `0.1.2` was published from tag `v0.1.2` (commit
+  `a719141`, code `fd2c7f8`) and deployed on Routerich as PID 27947; evidence
+  in `backups/20261215-rc3-gate/` and `backups/20261215-0.1.2-deploy/`.
 - **Related:** [MEM-001 replay characterization](evidence/mem-001.md) covers a
   different replay workload; it is not the production leak measurement.
+
+## ALLOC-001 — remove the periodic dlmalloc trim wrapper (0.1.3 cleanup)
+
+**Status: done in 0.1.3 development (`70750e6`); not part of 0.1.2.** Product
+builds now use `dlmalloc::GlobalDlmalloc` directly with no trim thread;
+telemetry/mem-probe diagnostics keep their feature-gated wrapper.
+
+- `crates/z2m-rs/src/main.rs` wraps the pure-Rust allocator in `TrimDlmalloc`
+  and runs `dlmalloc::trim(0)` every 60 s. This is allocator hygiene, not the
+  leak fix: the real leak was `Znp::received` (fixed in `45ea21c`), and trim
+  cannot free live allocations.
+- Server fake-ZNP replay (500 warmup + 6×1000 frames, same dlmalloc):
+  no trim — live 1.716 → 1.666 MiB, RSS 35,504 kB, VmSize 185,136 kB flat;
+  trim every 5 s (12× production rate) — live 1.716 → 1.666 MiB, RSS
+  35,392 kB, VmSize 185,136 kB flat. A 12,000-frame run without trim was also
+  flat.
+- dlmalloc already trims top free space above its 2 MiB
+  `DEFAULT_TRIM_THRESHOLD` and releases unused segments periodically; the
+  60 s wrapper adds a global allocator mutex and a sleeping thread for no
+  measured benefit on this workload. The `rc3` router gate even had a
+  one-time VmSize step while trim was active (`91.8 → 102.3 MB`, RSS fell),
+  confirming it cannot reclaim partially used segments.
+- Action for 0.1.3: return to `dlmalloc::GlobalDlmalloc` and keep the
+  telemetry/`mem-probe` gating and the ZNP fix. Before the 0.1.3 gate, run a
+  short telemetry-free router comparison (trim vs plain `GlobalDlmalloc`);
+  do not claim the removal from the x86_64 server result alone.
+- Evidence: `backups/20261215-rc3-gate/trim-server-check.md`,
+  `trim-ctrl-3600000.log`, `trim-ctrl-5000.log`, `trim-off.log`.
+
+## QJS-001 — profile and reduce the QuickJS worker memory (0.1.3 candidate)
+
+**Status: profiling started in 0.1.3; not part of 0.1.2.** Diagnostic
+`ConverterRuntime::memory_report()` (mem-probe only) and `runtime_probe`
+output are available; baseline in `backups/20261216-qjs-profile/RESULTS.md`.
+
+- Current breakdown (router `rc3` + per-thread `rc10test` probe): process RSS
+  ~72 MB, live Rust allocations ~38 MB (peak ~40 MB), of which
+  `converter-js-worker` is **~28–33 MB (~80%)**; `bridge-main` ~3.3 MB,
+  one service thread ~3.5 MB, telemetry/diagnostics <0.1 MB. JS heap is
+  flat at **8.4 MB**; the other ~20–24 MB in the worker is Rust-side
+  QuickJS runtime/module/bytecode/cache state. This is flat, not a leak.
+- Removing QuickJS entirely is **not** planned here: the pinned upstream
+  converter catalog (421 modules) and the trusted external JS converter
+  (`L101Ze_z2m.js`, used by the two thermostats) require JS, and replacing
+  it would break upstream parity/external converter support. A full native
+  rewrite is a separate product/architecture decision (0.2+), not a 0.1.x
+  cleanup. Boa was already archived and was heavier.
+- Tasks before considering a larger change:
+  1. Use `Runtime::memory_report` / module accounting on a diagnostic build
+     to split JS heap from engine/bytecode/source/module/cache memory; check
+     whether module sources or large job results are retained needlessly.
+  2. Review bounded caches/limits: `max_retained_outcomes` (256),
+     `max_metric_samples` (4096), heap limit (32 MiB), GC policy/timing;
+     tune against the server fake-ZNP benchmark and a telemetry-free router
+     comparison.
+  3. Verify lazy loading still materializes only definitions needed by
+     paired devices (and the external module) — 20 MB outside JS heap for
+     3 devices is worth explaining.
+  4. Only after profiling decide whether a hybrid native fast path for common
+     clusters/device families is worthwhile while retaining QuickJS for
+     general/external converters.
+- Evidence: `backups/20261215-znpfix-probe/RESULTS.md`,
+  `backups/20261215-znpfix-probe/samples.csv`,
+  `backups/20261215-rc3-gate/RESULTS.md`.
 
 ## FUZZ-001 — coverage-guided fuzzing for untrusted parsers (planned for 0.1.3)
 

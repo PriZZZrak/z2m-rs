@@ -647,6 +647,19 @@ impl ConverterRuntime {
             .map_err(|_| "converter GC timed out".to_owned())?
     }
 
+    /// Diagnostic-only: read QuickJS's memory report from the worker without
+    /// running a collection. Compiled only with the `mem-probe` feature.
+    #[cfg(feature = "mem-probe")]
+    pub fn memory_report(&self) -> Result<Json, String> {
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        self.tx
+            .send(Command::MemoryReport { reply: reply_tx })
+            .map_err(|_| "converter worker closed".to_owned())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(30))
+            .map_err(|_| "converter memory report timed out".to_owned())?
+    }
+
     pub fn snapshot(&self) -> RuntimeSnapshot {
         let admission_total = self.admission.state.lock().unwrap().total;
         let states = self.states.lock().unwrap();
@@ -812,6 +825,10 @@ enum Command {
     #[cfg(feature = "mem-probe")]
     Gc {
         reply: mpsc::SyncSender<Result<(), String>>,
+    },
+    #[cfg(feature = "mem-probe")]
+    MemoryReport {
+        reply: mpsc::SyncSender<Result<Json, String>>,
     },
     Shutdown {
         reply: mpsc::SyncSender<()>,
@@ -1482,6 +1499,70 @@ impl Worker {
         self.runtime.interrupt_handle()
     }
 
+    #[cfg(feature = "mem-probe")]
+    fn memory_report_json(&self) -> Result<Json, String> {
+        let report = self
+            .runtime
+            .memory_report()
+            .map_err(|error| format!("{error:?}"))?;
+        let arenas: Vec<Json> = report
+            .arenas()
+            .iter()
+            .map(|(name, arena)| {
+                serde_json::json!({
+                    "name": name,
+                    "live": arena.live,
+                    "capacity": arena.capacity,
+                    "used_bytes": arena.used_bytes,
+                    "reserved_bytes": arena.reserved_bytes,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "reserved_bytes": report.reserved_bytes(),
+            "table_bytes": report.table_bytes,
+            "rope_bytes": report.rope_bytes,
+            "atoms": report.atoms,
+            "pinned_atoms": report.pinned_atoms,
+            "arenas": arenas,
+            "values": {
+                "used_slots": report.values.used_slots,
+                "capacity_slots": report.values.capacity_slots,
+                "reserved_bytes": report.values.reserved_bytes,
+                "free_runs": report.values.free_runs,
+                "free_run_slots": report.values.free_run_slots,
+            },
+            "code": {
+                "units": report.code.units,
+                "static_units": report.code.static_units,
+                "dynamic_units": report.code.dynamic_units,
+                "dynamic_bytes": report.code.dynamic_bytes,
+                "instructions": report.code.instructions,
+                "instruction_bytes": report.code.instruction_bytes,
+                "position_bytes": report.code.position_bytes,
+                "source_bytes": report.code.source_bytes,
+                "regexp_programs": report.code.regexp_programs,
+                "regexp_bytes": report.code.regexp_bytes,
+            },
+            "register_capacity": report.register_capacity,
+            "register_high_water": report.register_high_water,
+            "ic_entries": report.ic_entries,
+            "ic_free": report.ic_free,
+            "gc": {
+                "collections": report.gc.collections,
+                "live_bytes": report.gc.live_bytes,
+                "freed_records": report.gc.freed_records,
+                "freed_bytes": report.gc.freed_bytes,
+                "total_pause_ms": report.gc.total_pause.as_secs_f64() * 1000.0,
+                "max_pause_ms": report.gc.max_pause.as_secs_f64() * 1000.0,
+            },
+            "allocated_since_gc": report.allocated_since_gc,
+            "threshold": report.threshold,
+            "budget": report.budget,
+            "cap": report.cap,
+        }))
+    }
+
     fn run(&mut self) {
         *self.health.lock().unwrap() = WorkerHealth::Running;
         loop {
@@ -1508,6 +1589,11 @@ impl Worker {
                             .map(|_| ())
                             .map_err(|error| format!("{error:?}"));
                         reply.send(result).ok();
+                        worked = true;
+                    }
+                    #[cfg(feature = "mem-probe")]
+                    Ok(Command::MemoryReport { reply }) => {
+                        reply.send(self.memory_report_json()).ok();
                         worked = true;
                     }
                     Ok(Command::Wake) => {}
@@ -1560,6 +1646,10 @@ impl Worker {
                             .map(|_| ())
                             .map_err(|error| format!("{error:?}"));
                         reply.send(result).ok();
+                    }
+                    #[cfg(feature = "mem-probe")]
+                    Ok(Command::MemoryReport { reply }) => {
+                        reply.send(self.memory_report_json()).ok();
                     }
                     Ok(Command::Wake) => {}
                     Ok(Command::Shutdown { reply }) => {

@@ -502,6 +502,14 @@ fn main() {
     }
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     let metrics = runtime.metrics();
+    #[cfg(feature = "mem-probe")]
+    let memory_report = runtime.memory_report().ok();
+    #[cfg(feature = "mem-probe")]
+    let memory_report_after_gc = if runtime.run_gc().is_ok() {
+        runtime.memory_report().ok()
+    } else {
+        None
+    };
     let rss_before_shutdown_kb = rss_kb();
     let rss_peak_kb = status_kb("VmHWM:");
     stop_responder.store(true, Ordering::Relaxed);
@@ -535,33 +543,35 @@ fn main() {
         })
         .collect();
 
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&json!({
-            "engine": "quickjs-oxide",
-            "mode": mode,
-            "maxConcurrent": max_concurrent,
-            "hostDelayMs": host_delay_ms,
-            "submitted": ids.len(),
-            "submitErrors": submit_errors,
-            "servedHostOps": served.load(Ordering::Relaxed),
-            "elapsedMs": elapsed_ms,
-            "startupMs": metrics.startup_ms,
-            "warmupMs": warmup_ms,
-            "completed": metrics.completed,
-            "failed": metrics.failed,
-            "cancelled": metrics.cancelled,
-            "lateResponses": metrics.late_responses,
-            "hostTimeouts": metrics.host_timeouts,
-            "gcCollections": metrics.gc_collections,
-            "gcMaxPauseMs": metrics.gc_max_pause_ms,
-            "heapLiveBytes": metrics.heap_live_bytes,
-            "rssKb": rss_kb(),
-            "rssBeforeShutdownKb": rss_before_shutdown_kb,
-            "rssPeakKb": rss_peak_kb,
-            "heapLivePeakBytes": metrics.heap_live_peak_bytes,
-            "cases": cases,
-        }))
-        .unwrap()
-    );
+    let mut output = json!({
+        "engine": "quickjs-oxide",
+        "mode": mode,
+        "maxConcurrent": max_concurrent,
+        "hostDelayMs": host_delay_ms,
+        "submitted": ids.len(),
+        "submitErrors": submit_errors,
+        "servedHostOps": served.load(Ordering::Relaxed),
+        "elapsedMs": elapsed_ms,
+        "startupMs": metrics.startup_ms,
+        "warmupMs": warmup_ms,
+        "completed": metrics.completed,
+        "failed": metrics.failed,
+        "cancelled": metrics.cancelled,
+        "lateResponses": metrics.late_responses,
+        "hostTimeouts": metrics.host_timeouts,
+        "gcCollections": metrics.gc_collections,
+        "gcMaxPauseMs": metrics.gc_max_pause_ms,
+        "heapLiveBytes": metrics.heap_live_bytes,
+        "rssKb": rss_kb(),
+        "rssBeforeShutdownKb": rss_before_shutdown_kb,
+        "rssPeakKb": rss_peak_kb,
+        "heapLivePeakBytes": metrics.heap_live_peak_bytes,
+        "cases": cases,
+    });
+    #[cfg(feature = "mem-probe")]
+    {
+        output["memoryReport"] = memory_report.unwrap_or(Json::Null);
+        output["memoryReportAfterGc"] = memory_report_after_gc.unwrap_or(Json::Null);
+    }
+    println!("{}", serde_json::to_string_pretty(&output).unwrap());
 }
