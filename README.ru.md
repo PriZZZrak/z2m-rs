@@ -2,15 +2,17 @@
 
 [English](README.md) | [Русский](README.ru.md)
 
-Мост Zigbee–MQTT на Rust для OpenWrt на aarch64. Рассчитан на Routerich AX3000 v1 (OpenWrt 24.10.8) с бюджетом адресного пространства 192 MiB и SONOFF Dongle-P (CC2652P, Z-Stack 3.x), сохраняет контракты Node.js Zigbee2MQTT для MQTT, Home Assistant и Windfront, а закреплённые JavaScript-конвертеры устройств исполняет встроенный движок. **Node.js на роутере не нужен.**
+Мост Zigbee–MQTT на Rust для OpenWrt на aarch64, рассчитанный на Routerich AX3000 v1 (OpenWrt 24.10.8) с SONOFF Dongle-P (CC2652P, Z-Stack 3.x). Сохраняет контракты Node.js Zigbee2MQTT для MQTT, Home Assistant и Windfront, а закреплённые JavaScript-конвертеры устройств исполняет встроенный движок. **Node.js на роутере не нужен.**
 
-В production на эталонном роутере с 2026-12-02: Node.js Zigbee2MQTT удалён, работает только этот мост.
+Целевая версия upstream: **Zigbee2MQTT 2.14.4** (`zigbee-herdsman` 11.3.0, `zigbee-herdsman-converters` 26.139.0, Windfront 2.15.5).
+
+Проект полностью написан ИИ под руководством и наставничеством человека.
 
 Объём: адаптеры TI Z-Stack (ZNP через последовательный порт или TCP), включая пути Z-Stack 1.2 / CC2531, покрытые кодом и офлайн-тестами. Вне объёма: другие семейства адаптеров, прошивка OTA на оборудовании (реализована только offline), исчерпывающий паритет каталога устройств / Home Assistant / Windfront и произвольные внешние JS-расширения. Подробнее: [статус и ограничения](docs/STATUS.md#limitations).
 
 ## Быстрый старт
 
-Двоичные пакеты публикуются в [подписанном opkg-фиде](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages) для `aarch64_cortex-a53`; Windfront UI — отдельный пакет. На роутере убедитесь, что `usign -F -p` выводит отпечаток ключа фида `70a94d533b5a96a5`, прежде чем импортировать ключ:
+Двоичные пакеты публикуются в [подписанном opkg-фиде](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages) для `aarch64_cortex-a53`; Windfront UI — отдельный пакет. Убедитесь, что `usign -F -p` выводит отпечаток ключа фида `70a94d533b5a96a5`, прежде чем импортировать ключ:
 
 ```sh
 wget -O /tmp/z2m-feed.pub https://prizzzrak.github.io/zigbee2mqtt-rs/feed/public.key

@@ -2,15 +2,17 @@
 
 [English](README.md) | [Русский](README.ru.md)
 
-A Zigbee-to-MQTT bridge written in Rust for OpenWrt on aarch64. It targets Routerich AX3000 v1 (OpenWrt 24.10.8) with a 192 MiB address-space budget and a SONOFF Dongle-P (CC2652P, Z-Stack 3.x), preserves the MQTT, Home Assistant and Windfront contracts of Node.js Zigbee2MQTT, and runs the pinned upstream JavaScript device converters in an embedded engine. **Node.js is not needed on the router.**
+A Zigbee-to-MQTT bridge written in Rust for OpenWrt on aarch64, targeting Routerich AX3000 v1 (OpenWrt 24.10.8) with a SONOFF Dongle-P (CC2652P, Z-Stack 3.x). It preserves the MQTT, Home Assistant and Windfront contracts of Node.js Zigbee2MQTT and runs the pinned upstream JavaScript device converters in an embedded engine. **Node.js is not needed on the router.**
 
-In production on the reference router since 2026-12-02: Node.js Zigbee2MQTT is removed, and the router runs this bridge only.
+Upstream target: **Zigbee2MQTT 2.14.4** (`zigbee-herdsman` 11.3.0, `zigbee-herdsman-converters` 26.139.0, Windfront 2.15.5).
+
+The project is written entirely by AI under human guidance and supervision.
 
 Scope: TI Z-Stack adapters (ZNP over serial or TCP), including the Z-Stack 1.2 / CC2531 paths covered by code and offline tests. Not in scope: other adapter families, OTA flashing on hardware (implemented offline only), exhaustive device-catalog / Home Assistant / Windfront parity, and arbitrary external JS extensions. See [status and limitations](docs/STATUS.md#limitations).
 
 ## Quick start
 
-Binary packages are published in the [signed opkg feed](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages) for `aarch64_cortex-a53`; the Windfront UI is a separate package. On the router, verify that `usign -F -p` prints the feed key fingerprint `70a94d533b5a96a5` before importing the key:
+Binary packages are published in the [signed opkg feed](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages) for `aarch64_cortex-a53`; the Windfront UI is a separate package. Verify that `usign -F -p` prints the feed key fingerprint `70a94d533b5a96a5` before importing the key:
 
 ```sh
 wget -O /tmp/z2m-feed.pub https://prizzzrak.github.io/zigbee2mqtt-rs/feed/public.key
