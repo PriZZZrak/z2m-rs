@@ -13,26 +13,32 @@ current tree.
 - Production migration was executed on **2026-12-02**: Node.js packages and
   `/opt/zigbee2mqtt` were removed, and Routerich runs `zigbee2mqtt-rs` only.
   The earlier HIL-2 rollback to Node.js was superseded by this migration.
-- Routerich currently runs the **`0.1.2~rc3-r1`** validation package (commit
-  `0df9a9f`, code `fd2c7f8`) for the restarted 24 h gate (PID 30643, baseline
-  77.7/54.5 MB). The rollback baseline remains `0.1.2~rc1-r1` (commit
-  `1be90845`). MEM-002's allocator cause was fixed with pure-Rust `dlmalloc`;
-  the residual `bridge-main` growth was the unbounded `Znp::received`
-  vector, fixed in `45ea21c` (local fake-ZNP benchmark matched the router
-  slope at ~95%). A 1 h live probe on `45ea21c` held `bridge-main` flat at
-  3.16–3.38 MB, JS heap flat and worker bounded by GC cycles. The rc3 24 h
-  gate remains in progress; the final telemetry-free `0.1.2` is not
-  published before it passes.
+- Routerich runs the final telemetry-free **`0.1.2-r1`** package (tag
+  `v0.1.2` → commit `a719141`, code `fd2c7f8`), deployed 2026-12-15 17:35Z as
+  PID **27947**, online with 5 devices + coordinator. Initial `/proc` baseline
+  was VmSize 76.9 MB / RSS 56.4 MB; `diagnostics.ndjson` stopped advancing and
+  no new collector session was created, confirming telemetry is compiled out.
+  Rollback packages remain on router `/tmp`: `0.1.2~rc3-r1` (commit `0df9a9f`,
+  code `fd2c7f8`) and `0.1.2~rc1-r1` (commit `1be90845`).
+- MEM-002's allocator cause was fixed with pure-Rust `dlmalloc`; the residual
+  `bridge-main` growth was the unbounded `Znp::received` vector, fixed in
+  `45ea21c` (local fake-ZNP benchmark matched the router slope at ~95%). A
+  1 h live probe on `45ea21c` held `bridge-main` flat at 3.16–3.38 MB, JS heap
+  flat and worker bounded by GC cycles. `0.1.2-rc3` was observed flat at
+  ~100.4 MB VmSize / ~72 MB RSS across its first window (interrupted by an
+  external co-tenant memory-pressure host reboot, not a bridge fault) and the
+  post-reboot window; the operator authorized final release and Routerich
+  deployment from the cumulative rc3 observation.
 - The telemetry-enabled RC self-rebooted on 2026-12-12 under 90+% system
   memory after 14 guard-triggered worker restarts. `0.1.1` (commit `876eac3`,
   package `0.1.1-r1`) and the RC package are the rollback baselines.
-- The public feed carries `0.1.2~rc3-r1` (prerelease, residual leak fix,
-  telemetry-enabled), `0.1.2~rc2-r1`, `0.1.2~rc1-r1` and `0.1.1-r1`. The
-  rc2 24 h gate failed at 12 h (128.6/102.6 MB); rc3 restarts the full gate
-  from the beginning. The final `0.1.2-r1` is published only after rc3 passes
-  the complete window.
-- `bridge/state=online`; the rc3 gate baseline is about 78 MiB VmSize and
-  55 MiB RSS.
+- The public feed carries the final telemetry-free **`0.1.2-r1`** alongside
+  `0.1.2~rc3-r1`, `0.1.2~rc2-r1`, `0.1.2~rc1-r1` and `0.1.1-r1`. The rc2
+  24 h gate failed at 12 h (128.6/102.6 MB) and rc3 fixed the residual leak;
+  final publication and deployment were authorized by the operator from the
+  cumulative rc3 observation (see [release notes](releases/v0.1.2.md)).
+- `bridge/state=online`; the final `0.1.2-r1` deployment baseline is about
+  77 MiB VmSize and 56 MiB RSS.
 
 ## Hardware acceptance
 
