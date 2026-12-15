@@ -5,7 +5,9 @@ Status: implemented behind the opt-in `dev` Cargo feature in
 with hooks in the existing ZNP transport, MQTT client, receive/publish path and
 converter dispatcher. The `dev` feature also enables the per-thread
 allocation/memory diagnostics in `converter-runtime`. The collector server and
-export tool live in `tools/telemetry-server/`.
+export tool live in `tools/telemetry-server/`. For the unified `dev` build, memory probes,
+collector setup, benchmarks and Virtual Node workflow see
+[development tooling](dev-tooling.md).
 
 The shipped `0.1.2` product build does **not** compile this backend: without
 `--features dev` the facade is a no-op and the binary contains no

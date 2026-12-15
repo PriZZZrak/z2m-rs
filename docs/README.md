@@ -17,6 +17,7 @@ operational guidance.
 - [Building an OpenWrt package with the SDK](../packaging/openwrt-pkg/README.md)
 - [Production migration and rollback plan](migration-production.md) — executed 2026-12-02
 - [Remote diagnostics](observability.md) (release-candidate builds only) and [Virtual Node Oracle](../tools/virtual-node/README.md)
+- [Development tooling guide](dev-tooling.md): `dev` feature, diagnostics/memory probes, telemetry collector, benchmark and Virtual Node workflows
 - [0.1.2 release plan](release-plan-0.1.2.md) and [release notes](releases/v0.1.2.md)
 
 ## Current development and operations
