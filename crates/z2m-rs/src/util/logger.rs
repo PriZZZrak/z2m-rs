@@ -171,6 +171,7 @@ impl Logger {
             self.transports.push(transport);
             self.file_log = self.open_log_file(&directory);
 
+            #[cfg(unix)]
             if self.advanced_bool("log_symlink_current").unwrap_or(false) {
                 if let (Some(directory), Some(parent)) =
                     (directory, Path::new(&self.log_directory_pattern()).parent())

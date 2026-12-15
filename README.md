@@ -2,7 +2,7 @@
 
 [English](README.md) | [Русский](README.ru.md)
 
-A Zigbee-to-MQTT bridge written in Rust for OpenWrt on aarch64, targeting Routerich AX3000 v1 (OpenWrt 24.10.8) with a SONOFF Dongle-P (CC2652P, Z-Stack 3.x). It preserves the MQTT, Home Assistant and Windfront contracts of Node.js Zigbee2MQTT and runs the pinned upstream JavaScript device converters in an embedded engine. **Node.js is not needed on the router.**
+A Zigbee-to-MQTT bridge written in Rust. It preserves the MQTT, Home Assistant and Windfront contracts of Node.js Zigbee2MQTT and runs the pinned upstream JavaScript device converters in an embedded engine.
 
 Upstream target: **Zigbee2MQTT 2.14.4** (`zigbee-herdsman` 11.3.0, `zigbee-herdsman-converters` 26.139.0, Windfront 2.15.5).
 
@@ -11,6 +11,32 @@ The project is written entirely by AI under human guidance and supervision.
 Scope: TI Z-Stack adapters (ZNP over serial or TCP), including the Z-Stack 1.2 / CC2531 paths covered by code and offline tests. Not in scope: other adapter families, OTA flashing on hardware (implemented offline only), exhaustive device-catalog / Home Assistant / Windfront parity, and arbitrary external JS extensions. See [status and limitations](docs/STATUS.md#limitations).
 
 ## Quick start
+
+### Build from source: Linux and Windows
+
+Prerequisites: a stable Rust toolchain (`rustup`), Git and a checkout of this repository. On Windows, install the Visual Studio Build Tools with the C++ desktop workload for the default MSVC toolchain (or use the GNU toolchain with MinGW).
+
+Linux:
+
+```sh
+cargo build --locked --release -p z2m-rs
+ZIGBEE2MQTT_DATA="$PWD/data" ./target/release/z2m-rs
+```
+
+Windows (PowerShell):
+
+```powershell
+cargo build --locked --release -p z2m-rs
+$env:ZIGBEE2MQTT_DATA = "$PWD\data"
+.\target\release\z2m-rs.exe
+```
+
+Create `configuration.yaml` in the data directory as shown below. To run the
+pinned device converters from a source build, point `Z2M_CONVERTER_ARTIFACT_DIR`
+at the converter artifact and `Z2M_CONVERTER_HERDSMAN_DIR` at
+`zigbee-herdsman` (see [configuration and service](docs/openwrt-packaging.md#data-and-procd)).
+
+### OpenWrt package repository
 
 Binary packages are published in the [signed opkg feed](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages) for `aarch64_cortex-a53`; the Windfront UI is a separate package. Verify that `usign -F -p` prints the feed key fingerprint `70a94d533b5a96a5` before importing the key:
 
@@ -45,6 +71,32 @@ With exclusive access to the coordinator, start the service:
 ```
 
 Converter modules are downloaded on demand from the pinned Release and verified before activation. `/etc/zigbee2mqtt-rs/mode` selects `on-demand` (default) or `offline`. Data directory, service limits, converter modes, external converters and the full settings schema: [configuration and service](docs/openwrt-packaging.md#data-and-procd).
+
+### Docker (draft)
+
+Use the Linux binary built above and mount the data directory and coordinator device:
+
+```dockerfile
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY target/release/z2m-rs /usr/local/bin/z2m-rs
+ENV ZIGBEE2MQTT_DATA=/data
+VOLUME ["/data"]
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/z2m-rs"]
+```
+
+```sh
+docker build -t zigbee2mqtt-rs .
+docker run --rm -it \
+  --device /dev/ttyUSB0:/dev/ttyUSB0 \
+  -v "$PWD/data:/data" \
+  -p 8080:8080 \
+  zigbee2mqtt-rs
+```
+
+Place `configuration.yaml` (and, if used, `state.json`, `database.db` and `external_converters`) in `data/`; for TCP ZNP coordinators replace `--device` with network access and set `serial.port` accordingly.
 
 ## Development
 
