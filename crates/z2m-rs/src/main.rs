@@ -1,6 +1,7 @@
 // Original: .upstream/zigbee2mqtt/index.js (entrypoint)
 // Upstream revision: zigbee2mqtt 2.14.3 (3c841fdf).
 
+#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
 use std::alloc::{GlobalAlloc, Layout};
 #[cfg(feature = "telemetry")]
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -117,25 +118,26 @@ fn spawn_serial_watchdog(zigbee: Arc<Zigbee>) {
     });
 }
 
-/// musl's default malloc does not return or reuse freed chunks well under the
-/// converter job allocation pattern: RSS grew ~1.5 KiB per job on the router
-/// and in the offline replay while the JS heap and Rust live bytes stayed
-/// flat. dlmalloc, a pure-Rust allocator, plateaus after warm-up. See
-/// `backups/20261212-leak-hunt/RESULTS.md`.
+/// Pure-Rust `dlmalloc` replaced musl's default malloc, which did not return or
+/// reuse freed chunks well under the converter job allocation pattern (RSS
+/// grew ~1.5 KiB per job while JS heap and Rust live bytes stayed flat). See
+/// `backups/20261212-leak-hunt/RESULTS.md`. dlmalloc already trims free top
+/// space above its default threshold and releases unused segments; no periodic
+/// trim thread is required (see `backups/20261215-rc3-gate/trim-server-check.md`).
 ///
-/// The wrapper adds a periodic `trim` so freed pages return to the OS instead
-/// of accumulating for the process lifetime. That trim is a product fix and is
-/// compiled into release builds. The live/peak allocation accounting is
-/// diagnostics only: it is gated behind `telemetry` so the telemetry-free
-/// release binary neither pays the atomics nor exposes the fields.
-struct TrimDlmalloc(Mutex<dlmalloc::Dlmalloc>);
+/// Diagnostic builds (`telemetry` / `mem-probe`) wrap dlmalloc for live/peak
+/// counters and (with `mem-probe`) per-thread owner attribution. The product
+/// build uses `GlobalDlmalloc` directly with no wrapper mutex or diagnostics.
+#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+struct DiagnosticDlmalloc(Mutex<dlmalloc::Dlmalloc>);
 
 #[cfg(feature = "telemetry")]
 static ALLOC_LIVE_BYTES: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "telemetry")]
 static ALLOC_PEAK_BYTES: AtomicU64 = AtomicU64::new(0);
 
-impl TrimDlmalloc {
+#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+impl DiagnosticDlmalloc {
     fn lock(&self) -> std::sync::MutexGuard<'_, dlmalloc::Dlmalloc> {
         self.0.lock().unwrap_or_else(|error| error.into_inner())
     }
@@ -166,16 +168,11 @@ fn alloc_peak_bytes() -> u64 {
     ALLOC_PEAK_BYTES.load(Ordering::Relaxed)
 }
 
-/// Release free memory at the top of the dlmalloc heap back to the OS.
-fn alloc_trim() -> bool {
-    let mut alloc = ALLOC.lock();
-    unsafe { alloc.trim(0) }
-}
-
 #[cfg(feature = "mem-probe")]
 const TAG_HEADER: usize = 16;
 
-impl TrimDlmalloc {
+#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+impl DiagnosticDlmalloc {
     /// Allocate with a 16-byte header recording the owning thread slot, so a
     /// block freed by another thread is still charged to its allocator. The
     /// requested pointer is aligned to `layout.align()`; the base allocation
@@ -239,7 +236,8 @@ impl TrimDlmalloc {
     }
 }
 
-unsafe impl GlobalAlloc for TrimDlmalloc {
+#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+unsafe impl GlobalAlloc for DiagnosticDlmalloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         #[cfg(feature = "mem-probe")]
         {
@@ -299,26 +297,18 @@ unsafe impl GlobalAlloc for TrimDlmalloc {
     }
 }
 
+#[cfg(not(any(feature = "telemetry", feature = "mem-probe")))]
 #[global_allocator]
-static ALLOC: TrimDlmalloc = TrimDlmalloc(Mutex::new(dlmalloc::Dlmalloc::new()));
+static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
+
+#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+#[global_allocator]
+static ALLOC: DiagnosticDlmalloc = DiagnosticDlmalloc(Mutex::new(dlmalloc::Dlmalloc::new()));
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    // Return freed dlmalloc pages to the OS; without this the high-water mark
-    // of a transient burst is retained for the process lifetime.
     #[cfg(feature = "mem-probe")]
     converter_runtime::alloc_metrics::register_current("bridge-main");
-    std::thread::Builder::new()
-        .name("alloc-trim".to_owned())
-        .spawn(|| {
-            #[cfg(feature = "mem-probe")]
-            converter_runtime::alloc_metrics::register_current("alloc-trim");
-            loop {
-                std::thread::sleep(Duration::from_secs(60));
-                let _ = alloc_trim();
-            }
-        })
-        .ok();
     z2m_rs::util::hil_evidence::init();
     zigbee_apiarist::utils::diagnostics::set_frame_hook(std::sync::Arc::new(|direction, bytes| {
         z2m_rs::util::hil_evidence::znp_frame(direction, bytes)
