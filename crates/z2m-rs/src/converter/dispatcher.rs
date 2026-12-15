@@ -208,8 +208,8 @@ impl ConverterDispatcher {
     }
 
     /// Diagnostic-only: force a QuickJS GC from the offline differential.
-    /// Compiled only with the `mem-probe` feature.
-    #[cfg(feature = "mem-probe")]
+    /// Compiled only with the `dev` feature.
+    #[cfg(feature = "dev")]
     pub fn force_gc(&self) -> Result<(), String> {
         self.runtime.lock().unwrap().run_gc()
     }

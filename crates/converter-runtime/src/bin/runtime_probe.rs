@@ -502,9 +502,9 @@ fn main() {
     }
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     let metrics = runtime.metrics();
-    #[cfg(feature = "mem-probe")]
+    #[cfg(feature = "dev")]
     let memory_report = runtime.memory_report().ok();
-    #[cfg(feature = "mem-probe")]
+    #[cfg(feature = "dev")]
     let memory_report_after_gc = if runtime.run_gc().is_ok() {
         runtime.memory_report().ok()
     } else {
@@ -568,7 +568,7 @@ fn main() {
         "heapLivePeakBytes": metrics.heap_live_peak_bytes,
         "cases": cases,
     });
-    #[cfg(feature = "mem-probe")]
+    #[cfg(feature = "dev")]
     {
         output["memoryReport"] = memory_report.unwrap_or(Json::Null);
         output["memoryReportAfterGc"] = memory_report_after_gc.unwrap_or(Json::Null);

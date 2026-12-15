@@ -146,7 +146,7 @@ jobs:
           set -euo pipefail
           features=""
           case "$GITHUB_REF_NAME" in
-            *-rc*) features="--features telemetry" ;;
+            *-rc*) features="--features dev" ;;
           esac
           echo "build features: ${features:-none}" | tee -a "$CI_LOG"
           cargo zigbuild --release -p z2m-rs --target aarch64-unknown-linux-musl $features

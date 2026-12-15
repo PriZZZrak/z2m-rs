@@ -1,17 +1,17 @@
 //! Local diagnostics and remote telemetry facade.
 //!
 //! The real sink (NDJSON, rotation, spool, HTTPS shipping) is compiled only
-//! with the `telemetry` feature. The normal release build uses the no-op
+//! with the `dev` feature. The normal release build uses the no-op
 //! facade below, so no telemetry code or runtime state is linked into the
 //! product binary.
 
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 mod telemetry;
 
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 pub use telemetry::*;
 
-#[cfg(not(feature = "telemetry"))]
+#[cfg(not(feature = "dev"))]
 mod disabled {
     use serde_json::Value;
 
@@ -78,5 +78,5 @@ mod disabled {
     }
 }
 
-#[cfg(not(feature = "telemetry"))]
+#[cfg(not(feature = "dev"))]
 pub use disabled::*;

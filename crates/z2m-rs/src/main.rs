@@ -1,9 +1,9 @@
 // Original: .upstream/zigbee2mqtt/index.js (entrypoint)
 // Upstream revision: zigbee2mqtt 2.14.3 (3c841fdf).
 
-#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+#[cfg(feature = "dev")]
 use std::alloc::{GlobalAlloc, Layout};
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -125,31 +125,31 @@ fn spawn_serial_watchdog(zigbee: Arc<Zigbee>) {
 /// space above its default threshold and releases unused segments; no periodic
 /// trim thread is required (see `backups/20261215-rc3-gate/trim-server-check.md`).
 ///
-/// Diagnostic builds (`telemetry` / `mem-probe`) wrap dlmalloc for live/peak
-/// counters and (with `mem-probe`) per-thread owner attribution. The product
-/// build uses `GlobalDlmalloc` directly with no wrapper mutex or diagnostics.
-#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+/// Development builds (`dev`) wrap dlmalloc for live/peak counters and
+/// per-thread owner attribution. The product build uses `GlobalDlmalloc`
+/// directly with no wrapper mutex or diagnostics.
+#[cfg(feature = "dev")]
 struct DiagnosticDlmalloc(Mutex<dlmalloc::Dlmalloc>);
 
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 static ALLOC_LIVE_BYTES: AtomicU64 = AtomicU64::new(0);
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 static ALLOC_PEAK_BYTES: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+#[cfg(feature = "dev")]
 impl DiagnosticDlmalloc {
     fn lock(&self) -> std::sync::MutexGuard<'_, dlmalloc::Dlmalloc> {
         self.0.lock().unwrap_or_else(|error| error.into_inner())
     }
 }
 
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 fn alloc_live_add(bytes: u64) {
     let live = ALLOC_LIVE_BYTES.fetch_add(bytes, Ordering::Relaxed) + bytes;
     ALLOC_PEAK_BYTES.fetch_max(live, Ordering::Relaxed);
 }
 
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 fn alloc_live_sub(bytes: u64) {
     let _ = ALLOC_LIVE_BYTES.try_update(Ordering::Relaxed, Ordering::Relaxed, |live| {
         Some(live.saturating_sub(bytes))
@@ -157,27 +157,26 @@ fn alloc_live_sub(bytes: u64) {
 }
 
 /// Live bytes requested from the global allocator (diagnostics only).
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 fn alloc_live_bytes() -> u64 {
     ALLOC_LIVE_BYTES.load(Ordering::Relaxed)
 }
 
 /// High-water mark of [`alloc_live_bytes`] (diagnostics only).
-#[cfg(feature = "telemetry")]
+#[cfg(feature = "dev")]
 fn alloc_peak_bytes() -> u64 {
     ALLOC_PEAK_BYTES.load(Ordering::Relaxed)
 }
 
-#[cfg(feature = "mem-probe")]
+#[cfg(feature = "dev")]
 const TAG_HEADER: usize = 16;
 
-#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+#[cfg(feature = "dev")]
 impl DiagnosticDlmalloc {
     /// Allocate with a 16-byte header recording the owning thread slot, so a
     /// block freed by another thread is still charged to its allocator. The
     /// requested pointer is aligned to `layout.align()`; the base allocation
     /// carries up to one extra alignment of padding.
-    #[cfg(feature = "mem-probe")]
     unsafe fn alloc_tagged(&self, layout: Layout) -> *mut u8 {
         let align = layout.align().max(TAG_HEADER);
         let Some(total) = layout.size().checked_add(align) else {
@@ -198,13 +197,11 @@ impl DiagnosticDlmalloc {
             header.write(shift as u64);
             header.add(1).write(slot as u64);
         }
-        #[cfg(feature = "telemetry")]
         alloc_live_add(layout.size() as u64);
         converter_runtime::alloc_metrics::add_to(slot, layout.size());
         start as *mut u8
     }
 
-    #[cfg(feature = "mem-probe")]
     unsafe fn dealloc_tagged(&self, pointer: *mut u8, layout: Layout) {
         let header = unsafe { (pointer as *const u64).sub(2) };
         let shift = unsafe { header.read() } as usize;
@@ -215,14 +212,12 @@ impl DiagnosticDlmalloc {
             let mut alloc = self.lock();
             unsafe { alloc.free(base, layout.size() + shift, align) };
         }
-        #[cfg(feature = "telemetry")]
         alloc_live_sub(layout.size() as u64);
         converter_runtime::alloc_metrics::sub_from(slot, layout.size());
     }
 
     /// Reallocating moves ownership to the current thread; the old block is
     /// released from the slot that allocated it.
-    #[cfg(feature = "mem-probe")]
     unsafe fn realloc_tagged(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         let new_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };
         let next = unsafe { self.alloc_tagged(new_layout) };
@@ -236,78 +231,32 @@ impl DiagnosticDlmalloc {
     }
 }
 
-#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+#[cfg(feature = "dev")]
 unsafe impl GlobalAlloc for DiagnosticDlmalloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        #[cfg(feature = "mem-probe")]
-        {
-            unsafe { self.alloc_tagged(layout) }
-        }
-        #[cfg(not(feature = "mem-probe"))]
-        {
-            let pointer = {
-                let mut alloc = self.lock();
-                unsafe { alloc.malloc(layout.size(), layout.align()) }
-            };
-            if !pointer.is_null() {
-                #[cfg(feature = "telemetry")]
-                alloc_live_add(layout.size() as u64);
-            }
-            pointer
-        }
+        unsafe { self.alloc_tagged(layout) }
     }
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        #[cfg(feature = "mem-probe")]
-        {
-            unsafe { self.dealloc_tagged(pointer, layout) }
-        }
-        #[cfg(not(feature = "mem-probe"))]
-        {
-            {
-                let mut alloc = self.lock();
-                unsafe { alloc.free(pointer, layout.size(), layout.align()) };
-            }
-            #[cfg(feature = "telemetry")]
-            alloc_live_sub(layout.size() as u64);
-        }
+        unsafe { self.dealloc_tagged(pointer, layout) }
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        #[cfg(feature = "mem-probe")]
-        {
-            unsafe { self.realloc_tagged(pointer, layout, new_size) }
-        }
-        #[cfg(not(feature = "mem-probe"))]
-        {
-            let next = {
-                let mut alloc = self.lock();
-                unsafe { alloc.realloc(pointer, layout.size(), layout.align(), new_size) }
-            };
-            if !next.is_null() {
-                #[cfg(feature = "telemetry")]
-                if new_size >= layout.size() {
-                    alloc_live_add((new_size - layout.size()) as u64);
-                } else {
-                    alloc_live_sub((layout.size() - new_size) as u64);
-                }
-            }
-            next
-        }
+        unsafe { self.realloc_tagged(pointer, layout, new_size) }
     }
 }
 
-#[cfg(not(any(feature = "telemetry", feature = "mem-probe")))]
+#[cfg(not(feature = "dev"))]
 #[global_allocator]
 static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
-#[cfg(any(feature = "telemetry", feature = "mem-probe"))]
+#[cfg(feature = "dev")]
 #[global_allocator]
 static ALLOC: DiagnosticDlmalloc = DiagnosticDlmalloc(Mutex::new(dlmalloc::Dlmalloc::new()));
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    #[cfg(feature = "mem-probe")]
+    #[cfg(feature = "dev")]
     converter_runtime::alloc_metrics::register_current("bridge-main");
     z2m_rs::util::hil_evidence::init();
     zigbee_apiarist::utils::diagnostics::set_frame_hook(std::sync::Arc::new(|direction, bytes| {
@@ -451,7 +400,7 @@ async fn main() {
     // Operational diagnostics: one bounded background task, no per-frame
     // allocation when diagnostics are disabled. The task and its counters are
     // not part of the normal product build.
-    #[cfg(feature = "telemetry")]
+    #[cfg(feature = "dev")]
     {
         let zigbee = zigbee.clone();
         tokio::spawn(async move {
@@ -495,7 +444,7 @@ async fn main() {
                     json!(z2m_rs::util::hil_evidence::telemetry_shipped());
                 snapshot["telemetry_failures"] =
                     json!(z2m_rs::util::hil_evidence::telemetry_failures());
-                #[cfg(feature = "mem-probe")]
+                #[cfg(feature = "dev")]
                 {
                     let threads: Vec<Value> = converter_runtime::alloc_metrics::snapshot()
                         .into_iter()
@@ -629,7 +578,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "mem-probe"))]
+#[cfg(all(test, feature = "dev"))]
 mod alloc_probe_tests {
     #[repr(align(256))]
     struct Aligned([u8; 4096]);

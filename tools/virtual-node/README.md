@@ -89,7 +89,7 @@ tsx --tsconfig .upstream/zigbee2mqtt/tsconfig.json \
 6. Replay the same fixture through the Rust converter dispatcher:
 
    ```sh
-   cargo run -p z2m-rs --features mem-probe --bin converter_differential -- \
+   cargo run -p z2m-rs --features dev --bin converter_differential -- \
      --fixture /tmp/incident/fixture.json \
      --artifact target/converter-artifact \
      --herdsman .upstream/zigbee2mqtt/node_modules/zigbee-herdsman \

@@ -31,15 +31,15 @@ libc = "0.2"
 
 [features]
 converter-probe = []
-# Offline leak/memory probes: adds diagnostic-only runtime commands (explicit
-# GC) to the library. Never enabled in the release package build.
-mem-probe = ["converter-runtime/mem-probe"]
-telemetry = []
+# Development/diagnostic build: telemetry/diagnostics, per-thread allocation
+# probes, explicit GC and worker memory reports. Never enabled in the final
+# release package build.
+dev = ["converter-runtime/dev"]
 
 [[bin]]
 name = "converter_differential"
 path = "src/bin/converter_differential.rs"
-required-features = ["mem-probe"]
+required-features = ["dev"]
 
 [[bin]]
 name = "converter_bridge_probe"
@@ -49,7 +49,7 @@ required-features = ["converter-probe"]
 [[bin]]
 name = "diagnostics_bench"
 path = "src/bin/diagnostics_bench.rs"
-required-features = ["telemetry"]
+required-features = ["dev"]
 
 [[bin]]
 name = "lazy_bridge_probe"
@@ -59,17 +59,17 @@ required-features = ["converter-probe"]
 [[test]]
 name = "telemetry_faults"
 path = "tests/telemetry_faults.rs"
-required-features = ["telemetry"]
+required-features = ["dev"]
 
 [[test]]
 name = "telemetry_https"
 path = "tests/telemetry_https.rs"
-required-features = ["telemetry"]
+required-features = ["dev"]
 
 [[test]]
 name = "telemetry_outage"
 path = "tests/telemetry_outage.rs"
-required-features = ["telemetry"]
+required-features = ["dev"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros", "test-util"] }

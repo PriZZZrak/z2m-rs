@@ -139,7 +139,7 @@ fn sink() -> Option<&'static Sink> {
             std::thread::Builder::new()
                 .name("telemetry".to_owned())
                 .spawn(move || {
-                    #[cfg(feature = "mem-probe")]
+                    #[cfg(feature = "dev")]
                     converter_runtime::alloc_metrics::register_current("telemetry-shipper");
                     shipper(telemetry, remote_rx)
                 })
@@ -150,7 +150,7 @@ fn sink() -> Option<&'static Sink> {
         std::thread::Builder::new()
             .name("diagnostics".to_owned())
             .spawn(move || {
-                #[cfg(feature = "mem-probe")]
+                #[cfg(feature = "dev")]
                 converter_runtime::alloc_metrics::register_current("diagnostics-writer");
                 writer(
                     path,

@@ -217,7 +217,7 @@ jobs:
             --fixture tools/virtual-node/fixtures/host-api-families.json \
             --package "$UPSTREAM/zigbee-herdsman-converters" \
             --out target/host-api-node.json
-          cargo run -q -p z2m-rs --features mem-probe --bin converter_differential -- \
+          cargo run -q -p z2m-rs --features dev --bin converter_differential -- \
             --fixture tools/virtual-node/fixtures/host-api-families.json \
             --artifact target/artifact-a \
             --herdsman "$UPSTREAM/zigbee-herdsman" \

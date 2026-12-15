@@ -1,4 +1,4 @@
-//! Per-thread live allocation accounting for the `mem-probe` build feature.
+//! Per-thread live allocation accounting for the `dev` build feature.
 //!
 //! The bridge's global allocator calls [`add`]/[`sub`] for every allocation
 //! while the feature is enabled. Each thread gets a slot on first use, and
@@ -10,7 +10,7 @@
 //! For leak hunting the useful signal is a slot that keeps growing while the
 //! others stay flat; clamp negative values when reading them.
 //!
-//! Nothing in this module is compiled without `mem-probe`; the release bridge
+//! Nothing in this module is compiled without `dev`; the release bridge
 //! build pays no TLS access or atomics.
 
 use std::cell::Cell;

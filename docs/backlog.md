@@ -207,7 +207,7 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   directly on the broadcast channel without retaining or cloning it. A local
   regression test asserts the default mode leaves the recording empty. The
   release allocator adds periodic `dlmalloc::trim` (product path), telemetry
-  and per-thread `mem-probe` counters are feature-gated (telemetry-free
+  and per-thread `dev` counters are feature-gated (telemetry-free
   release marker scan: zero occurrences), and telemetry reuses one rustls
   `ClientConfig` instead of rebuilding it per post.
   Extended local verification: 42,000 fake-ZNP frames (24 h-equivalent volume)
@@ -215,7 +215,7 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   oscillated without upward trend and released on shutdown; State::save,
   Database::write, Health and frontend broadcasts were flat. On the router,
   the telemetry-free build (`rc9test`) held VmSize flat at 96 MB after
-  startup; the telemetry+mem-probe build (`rc10test`, `45ea21c`) showed
+  startup; the `dev` build (`rc10test`, `45ea21c`) showed
   `bridge-main` **3.16–3.19 MB flat** across the worker lazy-load step.
   `0.1.2-rc3` was published from `0df9a9f` (CI run 49420806351); after the
   host reboot (external co-tenant memory pressure) rc3 was observed flat
@@ -230,7 +230,7 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
 
 **Status: done in 0.1.3 development (`70750e6`); not part of 0.1.2.** Product
 builds now use `dlmalloc::GlobalDlmalloc` directly with no trim thread;
-telemetry/mem-probe diagnostics keep their feature-gated wrapper.
+the `dev` diagnostics keep their feature-gated wrapper.
 
 - `crates/z2m-rs/src/main.rs` wraps the pure-Rust allocator in `TrimDlmalloc`
   and runs `dlmalloc::trim(0)` every 60 s. This is allocator hygiene, not the
@@ -248,7 +248,7 @@ telemetry/mem-probe diagnostics keep their feature-gated wrapper.
   one-time VmSize step while trim was active (`91.8 → 102.3 MB`, RSS fell),
   confirming it cannot reclaim partially used segments.
 - Action for 0.1.3: return to `dlmalloc::GlobalDlmalloc` and keep the
-  telemetry/`mem-probe` gating and the ZNP fix. Before the 0.1.3 gate, run a
+  `dev` diagnostics gating and the ZNP fix. Before the 0.1.3 gate, run a
   short telemetry-free router comparison (trim vs plain `GlobalDlmalloc`);
   do not claim the removal from the x86_64 server result alone.
 - Evidence: `backups/20261215-rc3-gate/trim-server-check.md`,
@@ -257,7 +257,7 @@ telemetry/mem-probe diagnostics keep their feature-gated wrapper.
 ## QJS-001 — profile and reduce the QuickJS worker memory (0.1.3 candidate)
 
 **Status: profiling started in 0.1.3; not part of 0.1.2.** Diagnostic
-`ConverterRuntime::memory_report()` (mem-probe only) and `runtime_probe`
+`ConverterRuntime::memory_report()` (`dev` only) and `runtime_probe`
 output are available; baseline in `backups/20261216-qjs-profile/RESULTS.md`.
 
 - Current breakdown (router `rc3` + per-thread `rc10test` probe): process RSS

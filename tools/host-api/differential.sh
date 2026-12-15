@@ -17,7 +17,7 @@ node "$root/tools/virtual-node/run.mjs" \
 	--package "$upstream/zigbee-herdsman-converters" \
 	--out "$out/node.json"
 
-cargo run -q -p z2m-rs --features mem-probe --bin converter_differential -- \
+cargo run -q -p z2m-rs --features dev --bin converter_differential -- \
 	--fixture "$fixture" \
 	--artifact "$artifact" \
 	--herdsman "$upstream/zigbee-herdsman" \

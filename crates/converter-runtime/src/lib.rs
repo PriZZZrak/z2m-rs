@@ -21,7 +21,7 @@ use quickjs_oxide::engine::api::core::{
 use quickjs_oxide_host::SystemHost;
 use serde_json::Value as Json;
 
-#[cfg(feature = "mem-probe")]
+#[cfg(feature = "dev")]
 pub mod alloc_metrics;
 
 // ---------------------------------------------------------------------------
@@ -379,7 +379,7 @@ impl ConverterRuntime {
         let join = thread::Builder::new()
             .name("converter-js-worker".into())
             .spawn(move || {
-                #[cfg(feature = "mem-probe")]
+                #[cfg(feature = "dev")]
                 crate::alloc_metrics::register_current("converter-js-worker");
                 let worker = Worker::new(
                     config,
@@ -425,7 +425,7 @@ impl ConverterRuntime {
         let supervisor = thread::Builder::new()
             .name("converter-supervisor".into())
             .spawn(move || {
-                #[cfg(feature = "mem-probe")]
+                #[cfg(feature = "dev")]
                 crate::alloc_metrics::register_current("converter-supervisor");
                 loop {
                     if supervisor_stop_thread.load(Ordering::Relaxed) {
@@ -634,9 +634,9 @@ impl ConverterRuntime {
     }
 
     /// Diagnostic-only: run a full QuickJS GC in the worker. Available to
-    /// offline memory probes through the `mem-probe` feature, never in the
+    /// offline memory probes through the `dev` feature, never in the
     /// release binary.
-    #[cfg(feature = "mem-probe")]
+    #[cfg(feature = "dev")]
     pub fn run_gc(&self) -> Result<(), String> {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         self.tx
@@ -648,8 +648,8 @@ impl ConverterRuntime {
     }
 
     /// Diagnostic-only: read QuickJS's memory report from the worker without
-    /// running a collection. Compiled only with the `mem-probe` feature.
-    #[cfg(feature = "mem-probe")]
+    /// running a collection. Compiled only with the `dev` feature.
+    #[cfg(feature = "dev")]
     pub fn memory_report(&self) -> Result<Json, String> {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         self.tx
@@ -822,11 +822,11 @@ enum Command {
         id: JobId,
     },
     Wake,
-    #[cfg(feature = "mem-probe")]
+    #[cfg(feature = "dev")]
     Gc {
         reply: mpsc::SyncSender<Result<(), String>>,
     },
-    #[cfg(feature = "mem-probe")]
+    #[cfg(feature = "dev")]
     MemoryReport {
         reply: mpsc::SyncSender<Result<Json, String>>,
     },
@@ -1499,7 +1499,7 @@ impl Worker {
         self.runtime.interrupt_handle()
     }
 
-    #[cfg(feature = "mem-probe")]
+    #[cfg(feature = "dev")]
     fn memory_report_json(&self) -> Result<Json, String> {
         let report = self
             .runtime
@@ -1581,7 +1581,7 @@ impl Worker {
                         self.cancel(id);
                         worked = true;
                     }
-                    #[cfg(feature = "mem-probe")]
+                    #[cfg(feature = "dev")]
                     Ok(Command::Gc { reply }) => {
                         let result = self
                             .runtime
@@ -1591,7 +1591,7 @@ impl Worker {
                         reply.send(result).ok();
                         worked = true;
                     }
-                    #[cfg(feature = "mem-probe")]
+                    #[cfg(feature = "dev")]
                     Ok(Command::MemoryReport { reply }) => {
                         reply.send(self.memory_report_json()).ok();
                         worked = true;
@@ -1638,7 +1638,7 @@ impl Worker {
                     Ok(Command::Cancel { id }) => {
                         self.cancel(id);
                     }
-                    #[cfg(feature = "mem-probe")]
+                    #[cfg(feature = "dev")]
                     Ok(Command::Gc { reply }) => {
                         let result = self
                             .runtime
@@ -1647,7 +1647,7 @@ impl Worker {
                             .map_err(|error| format!("{error:?}"));
                         reply.send(result).ok();
                     }
-                    #[cfg(feature = "mem-probe")]
+                    #[cfg(feature = "dev")]
                     Ok(Command::MemoryReport { reply }) => {
                         reply.send(self.memory_report_json()).ok();
                     }

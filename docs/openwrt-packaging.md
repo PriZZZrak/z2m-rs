@@ -104,11 +104,11 @@ required. For optional
   The [Release descriptor](../packaging/converter-release.json) pins the
   versioned tag, module source versions and ABI; the workflow rejects
   attempts to overwrite that Release.
-- Product packages are built without the `telemetry` Cargo feature, so no
-  diagnostics/telemetry code is compiled into the shipped binary. Release
-  candidates (`*-rc*` tags) are built with `--features telemetry` for the
-  validation window and are published as GitHub prereleases; the final release
-  is telemetry-free. Every RC is a full validation build: a defect found in its
+- Product packages are built without the `dev` Cargo feature, so no
+  diagnostics/telemetry or memory-probe code is compiled into the shipped
+  binary. Release candidates (`*-rc*` tags) are built with `--features dev`
+  (telemetry + per-thread memory diagnostics) for the validation window and
+  are published as GitHub prereleases; the final release is telemetry-free. Every RC is a full validation build: a defect found in its
   window that needs a code change is fixed, published as the next candidate
   (`rc{n+1}`) and the whole window restarts from the beginning. Published RC
   tags are immutable; only a candidate that passed its full window is promoted

@@ -1,20 +1,21 @@
 # Remote observability
 
-Status: implemented behind the opt-in `telemetry` Cargo feature in
+Status: implemented behind the opt-in `dev` Cargo feature in
 `crates/z2m-rs/src/util/hil_evidence/` (`mod.rs` facade, `telemetry.rs` backend),
 with hooks in the existing ZNP transport, MQTT client, receive/publish path and
-converter dispatcher. The collector server and export tool live in
-`tools/telemetry-server/`.
+converter dispatcher. The `dev` feature also enables the per-thread
+allocation/memory diagnostics in `converter-runtime`. The collector server and
+export tool live in `tools/telemetry-server/`.
 
 The shipped `0.1.2` product build does **not** compile this backend: without
-`--features telemetry` the facade is a no-op and the binary contains no
+`--features dev` the facade is a no-op and the binary contains no
 diagnostics or telemetry code. Release candidates (`*-rc*` tags) enable the
-feature for the validation window. Run the tests explicitly:
+`dev` feature for the validation window. Run the tests explicitly:
 
 ```sh
-cargo test -p z2m-rs --features telemetry --test telemetry_https
-cargo test -p z2m-rs --features telemetry --test telemetry_outage
-cargo test -p z2m-rs --features telemetry --test telemetry_faults
+cargo test -p z2m-rs --features dev --test telemetry_https
+cargo test -p z2m-rs --features dev --test telemetry_outage
+cargo test -p z2m-rs --features dev --test telemetry_faults
 ```
 
 The recorder extends the existing HIL evidence recorder; it does not create a
@@ -113,12 +114,12 @@ This is not a live Zigbee HIL measurement.
 
 Offline verification (2026-11-30):
 
-- `cargo test -p z2m-rs --test telemetry_https` — real Python HTTPS collector,
+- `cargo test -p z2m-rs --features dev --test telemetry_https` — real Python HTTPS collector,
   Bearer auth, `publish`/`error`/`mqtt_in`/`mqtt_out`/`frame`/`znp_frame`,
   raw hex at full level, secret redaction in nested objects and MQTT payloads;
-- `cargo test -p z2m-rs --test telemetry_outage` — closed collector port, 500
+- `cargo test -p z2m-rs --features dev --test telemetry_outage` — closed collector port, 500
   events, caller returns in < 2 s and the local file receives all events;
-- `cargo test -p z2m-rs --test telemetry_faults` — slow collector (response
+- `cargo test -p z2m-rs --features dev --test telemetry_faults` — slow collector (response
   delayed beyond the client timeout) and HTTP 500 collector; both cases keep
   the caller non-blocking and preserve all 500 local events;
 - `cargo test -p z2m-rs --lib util::hil_evidence` — redaction, UTF-8

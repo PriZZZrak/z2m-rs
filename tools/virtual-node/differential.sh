@@ -24,7 +24,7 @@ node "$root/tools/virtual-node/run.mjs" \
 	--out "$out/node.json"
 (
 	cd "$root"
-	cargo run -q -p z2m-rs --features mem-probe --bin converter_differential -- \
+	cargo run -q -p z2m-rs --features dev --bin converter_differential -- \
 		--fixture "$fixture" \
 		--artifact "$artifact" \
 		--herdsman "$herdsman" \
