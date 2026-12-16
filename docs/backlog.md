@@ -135,7 +135,15 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   the controller error hook. `docs/observability.md` and
   `docs/parity-matrix.md` are updated.
 
-## MEM-002 — native VmSize/RSS growth (partially fixed; rc2 gate failed, rc3 planned)
+## MEM-002 — native VmSize/RSS growth (closed in 0.1.2)
+
+**Status: closed 2026-12-16.** Fixed by opt-in `Znp::received` recording
+(`45ea21c`), with the final telemetry-free `0.1.2-r1` deployed from tag
+`v0.1.2` (commit `a719141`, PID 27947). The 24 h checkpoint on 2026-12-16
+17:37Z showed VmSize **100.22 MB** and RSS **76.30 MB** flat after warm-up,
+PID unchanged, guard/panic/OOM/respawn 0, and diagnostics file untouched
+(2,512,197 bytes), confirming no residual leak and telemetry compiled out.
+Evidence: `backups/20261215-0.1.2-deploy/RESULTS.md`.
 
 - **Observed on 0.1.1** (session `z2m-7518-1796929767109`, retained samples
   08:26–12:44Z): JS heap flat at ~9.1 MB while VmSize rose from 142.2 MB to a
