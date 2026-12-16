@@ -332,6 +332,9 @@ async fn main() {
     logger.advanced = applied.clone();
     logger.init();
     let logger = Arc::new(Mutex::new(logger));
+    zigbee_apiarist::utils::logger::set_logger(Arc::new(z2m_rs::util::logger::AdapterLogger::new(
+        logger.clone(),
+    )));
 
     let event_bus = Arc::new(Mutex::new(EventBus::new()));
     let zigbee = Zigbee::new(event_bus.clone(), settings.clone(), logger.clone());

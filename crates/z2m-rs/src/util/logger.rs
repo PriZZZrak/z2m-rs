@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use zigbee_apiarist::utils::datetime::{
@@ -602,6 +602,45 @@ impl Logger {
     pub fn end(&mut self) {}
 }
 
+/// Routes `zigbee-apiarist` adapter/controller logging through the bridge
+/// logger so configured levels, namespaces, transports and live option updates
+/// apply to ZNP/ZCL logs too.
+pub struct AdapterLogger {
+    inner: Arc<Mutex<Logger>>,
+}
+
+impl AdapterLogger {
+    pub fn new(inner: Arc<Mutex<Logger>>) -> Self {
+        Self { inner }
+    }
+
+    fn log(&self, level: &str, message: &str, namespace: &str) {
+        let mut logger = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        logger.log(level, message, namespace);
+    }
+}
+
+impl zigbee_apiarist::utils::logger::Logger for AdapterLogger {
+    fn debug(&self, message: &str, namespace: &str) {
+        self.log("debug", message, namespace);
+    }
+
+    fn info(&self, message: &str, namespace: &str) {
+        self.log("info", message, namespace);
+    }
+
+    fn warning(&self, message: &str, namespace: &str) {
+        self.log("warning", message, namespace);
+    }
+
+    fn error(&self, message: &str, namespace: &str) {
+        self.log("error", message, namespace);
+    }
+}
+
 fn split_alternatives(pattern: &str) -> Vec<String> {
     let mut result = Vec::new();
     let mut current = String::new();
@@ -729,7 +768,10 @@ pub fn format_timestamp(now_ms: i64, pattern: &str) -> String {
 
 #[cfg(test)]
 mod transcript_tests {
-    use super::Logger;
+    use super::{AdapterLogger, Logger};
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+    use zigbee_apiarist::utils::logger::Logger as AdapterLogTrait;
 
     #[test]
     fn transcript_can_be_disabled_for_production() {
@@ -738,5 +780,34 @@ mod transcript_tests {
         logger.info("not retained", "z2m");
         assert!(logger.console_writes.is_empty());
         assert!(logger.winston_logs.is_empty());
+    }
+
+    #[test]
+    fn adapter_logger_respects_live_level_and_captures_adapter_namespaces() {
+        let mut logger = Logger::new();
+        logger.advanced = json!({"advanced": {"log_output": []}});
+        logger.init();
+        logger.set_level("error");
+        let shared = Arc::new(Mutex::new(logger));
+        let adapter = AdapterLogger::new(shared.clone());
+
+        AdapterLogTrait::debug(&adapter, "debug message", "zh:zstack:znp");
+        AdapterLogTrait::info(&adapter, "info message", "zh:zstack:znp");
+        AdapterLogTrait::warning(&adapter, "warning message", "zh:zstack:znp");
+        AdapterLogTrait::error(&adapter, "error message", "zh:zstack:znp");
+
+        let logger = shared.lock().unwrap();
+        assert_eq!(logger.winston_logs.len(), 1);
+        assert_eq!(logger.winston_logs[0].0, "error");
+        assert!(logger.winston_logs[0].1.contains("zh:zstack:znp"));
+        assert!(logger.winston_logs[0].1.contains("error message"));
+
+        // A live options update changes the adapter logger immediately.
+        drop(logger);
+        shared.lock().unwrap().set_level("info");
+        AdapterLogTrait::info(&adapter, "info now visible", "zh:controller");
+        let logger = shared.lock().unwrap();
+        assert_eq!(logger.winston_logs.len(), 2);
+        assert!(logger.winston_logs[1].1.contains("zh:controller"));
     }
 }
