@@ -267,6 +267,9 @@ async fn main() {
             z2m_rs::util::hil_evidence::znp_message(direction, subsystem, command, payload)
         },
     ));
+    zigbee_apiarist::utils::diagnostics::set_error_hook(std::sync::Arc::new(
+        |ieee, stage, message| z2m_rs::util::hil_evidence::error(ieee, stage, message),
+    ));
     let data_path = data::get_path();
     let settings = Arc::new(Mutex::new(read_settings(&data_path)));
     z2m_rs::util::hil_evidence::lifecycle(

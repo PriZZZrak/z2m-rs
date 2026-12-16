@@ -65,10 +65,25 @@ pub enum FrameParseError {
     Other(String),
 }
 
+impl FrameParseError {
+    /// Upstream `ZclStatusError.code`, when this is a status error.
+    pub fn status_code(&self) -> Option<u8> {
+        match self {
+            Self::Status(status) => Some(*status),
+            Self::Other(_) => None,
+        }
+    }
+}
+
 impl std::fmt::Display for FrameParseError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Status(status) => write!(formatter, "ZCL status error '{status}'"),
+            Self::Status(status) => {
+                let name = crate::zspec::zcl::definition::status::Status::from_u8(*status)
+                    .map(|status| status.name())
+                    .unwrap_or("UNKNOWN");
+                write!(formatter, "ZCL status error '{status}' ({name})")
+            }
             Self::Other(message) => write!(formatter, "{message}"),
         }
     }
@@ -77,38 +92,59 @@ impl std::fmt::Display for FrameParseError {
 /// Fallible variant of `Frame::fromBuffer` for callers that upstream wraps
 /// in `try/catch` (controller `onZclPayload`, green power decryption).
 ///
-/// The codec port signals `ZclStatusError`/invalid fields with panics, so
-/// the boundary converts them into `Result` without changing the existing
-/// infallible `from_buffer` contract used by the model layer.
+/// The decoder returns typed `FrameParseError` values instead of panicking;
+/// upstream's `ZclStatusError` cases are `Status` and other decode failures
+/// are `Other`. The infallible `from_buffer` wrapper panics on the same
+/// errors for model/test call sites that follow upstream's `throw`.
 pub fn try_from_buffer(
     cluster_id: u16,
     header: Option<Header>,
     buffer: &[u8],
     custom_clusters: &CustomClusters,
 ) -> Result<Frame, FrameParseError> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        Frame::from_buffer(cluster_id, header, buffer, custom_clusters)
-    }))
-    .map_err(|payload| {
-        let message = if let Some(message) = payload.downcast_ref::<&str>() {
-            (*message).to_string()
-        } else if let Some(message) = payload.downcast_ref::<String>() {
-            message.clone()
-        } else {
-            "Frame parse failed".to_string()
-        };
+    parse_frame(cluster_id, header, buffer, custom_clusters)
+}
 
-        if message == "INVALID_FIELD" {
-            FrameParseError::Status(0x85)
-        } else if message == "UNSUPPORTED_CLUSTER" {
-            FrameParseError::Status(0xc3)
-        } else if message.starts_with("Command ")
-            || message.starts_with("Global command does not exist")
-        {
-            FrameParseError::Status(0x81)
-        } else {
-            FrameParseError::Other(message)
+fn parse_frame(
+    cluster_id: u16,
+    header: Option<Header>,
+    buffer: &[u8],
+    custom_clusters: &CustomClusters,
+) -> Result<Frame, FrameParseError> {
+    let Some(header) = header else {
+        if buffer.is_empty() {
+            return Err(FrameParseError::Other("Invalid ZclHeader.".to_string()));
         }
+        let frame_type = buffer[0] & 0x03;
+        return Err(FrameParseError::Other(format!(
+            "Unsupported frameType '{frame_type}'"
+        )));
+    };
+    // Unknown clusters are valid: global frames (e.g. raw attribute
+    // reports on vendor clusters) are parsed without a cluster definition,
+    // matching upstream.
+    let cluster = Utils::get_cluster(cluster_id, None, custom_clusters);
+    let server_to_client = header.frame_control.direction == Direction::SERVER_TO_CLIENT;
+    let (command, payload) = if header.frame_control.frame_type == FrameType::SPECIFIC {
+        let command = resolve_command(
+            &cluster,
+            CommandRef::Id(header.command_identifier),
+            true,
+            server_to_client,
+        )?;
+        let payload = decode_parameters(&command, buffer, header.length)?;
+        (command, payload)
+    } else {
+        let command = Utils::try_get_global_command(header.command_identifier)
+            .map_err(|_| FrameParseError::Status(0x81))?;
+        let payload = decode_payload(&command.name, buffer, header.length, &cluster.name)?;
+        (command, payload)
+    };
+    Ok(Frame {
+        header,
+        cluster,
+        command,
+        payload,
     })
 }
 
@@ -165,7 +201,8 @@ impl Frame {
             ClusterRef::Name(name) => Utils::get_cluster(name, manufacturer_code, custom_clusters),
         };
         let is_specific = frame_type == 1;
-        let command = resolve_command(&cluster, command.into(), is_specific, direction == 1);
+        let command = resolve_command(&cluster, command.into(), is_specific, direction == 1)
+            .unwrap_or_else(|error| panic!("{error}"));
         Self::create_with_definitions(
             cluster,
             command,
@@ -227,44 +264,18 @@ impl Frame {
     }
 
     /// Upstream `ZclFrame.fromBuffer(clusterId, header, buffer, customClusters)`.
+    ///
+    /// Upstream throws on malformed frames. Rust callers that handle device
+    /// input use [`try_from_buffer`]; this wrapper preserves the existing
+    /// panicking contract for model/test call sites.
     pub fn from_buffer(
         cluster_id: u16,
         header: Option<Header>,
         buffer: &[u8],
         custom_clusters: &CustomClusters,
     ) -> Self {
-        let Some(header) = header else {
-            if buffer.is_empty() {
-                panic!("Invalid ZclHeader.");
-            }
-            let frame_type = buffer[0] & 0x03;
-            panic!("Unsupported frameType '{frame_type}'");
-        };
-        // Unknown clusters are valid: global frames (e.g. raw attribute
-        // reports on vendor clusters) are parsed without a cluster definition,
-        // matching upstream.
-        let cluster = Utils::get_cluster(cluster_id, None, custom_clusters);
-        let server_to_client = header.frame_control.direction == Direction::SERVER_TO_CLIENT;
-        let (command, payload) = if header.frame_control.frame_type == FrameType::SPECIFIC {
-            let command = resolve_command(
-                &cluster,
-                CommandRef::Id(header.command_identifier),
-                true,
-                server_to_client,
-            );
-            let payload = decode_parameters(&command, buffer, header.length);
-            (command, payload)
-        } else {
-            let command = Utils::get_global_command(header.command_identifier);
-            let payload = decode_payload(&command.name, buffer, header.length, &cluster.name);
-            (command, payload)
-        };
-        Self {
-            header,
-            cluster,
-            command,
-            payload,
-        }
+        parse_frame(cluster_id, header, buffer, custom_clusters)
+            .unwrap_or_else(|error| panic!("{error}"))
     }
 
     /// Upstream `frame.toBuffer()`.
@@ -544,62 +555,99 @@ fn f32_to_half(value: f32) -> u16 {
     sign | ((exponent as u16) << 10) | mantissa as u16
 }
 
-pub(crate) fn read_data_type(buffer: &[u8], position: &mut usize, data_type: u8) -> Value {
-    let take = |length: usize, position: &mut usize| -> Vec<u8> {
-        let end = (*position + length).min(buffer.len());
-        let values = buffer[*position..end].to_vec();
+const MAX_DECODE_DEPTH: usize = 32;
+
+fn decode_eof() -> FrameParseError {
+    FrameParseError::Other("Unexpected end of ZCL payload".to_string())
+}
+
+pub(crate) fn read_data_type(
+    buffer: &[u8],
+    position: &mut usize,
+    data_type: u8,
+) -> Result<Value, FrameParseError> {
+    read_data_type_depth(buffer, position, data_type, 0)
+}
+
+fn read_data_type_depth(
+    buffer: &[u8],
+    position: &mut usize,
+    data_type: u8,
+    depth: usize,
+) -> Result<Value, FrameParseError> {
+    if depth > MAX_DECODE_DEPTH {
+        return Err(FrameParseError::Other(
+            "ZCL data type nesting is too deep".to_string(),
+        ));
+    }
+    let take_exact = |length: usize, position: &mut usize| -> Result<Vec<u8>, FrameParseError> {
+        let start = *position;
+        let end = start.checked_add(length).ok_or_else(decode_eof)?;
+        if end > buffer.len() {
+            return Err(decode_eof());
+        }
         *position = end;
-        values
+        Ok(buffer[start..end].to_vec())
     };
-    match data_type {
+    // Upstream `Buffalo.readBuffer` truncates at the end of the buffer
+    // instead of throwing, so string payloads keep that tolerant behaviour.
+    let take_short = |length: usize, position: &mut usize| -> Vec<u8> {
+        let start = (*position).min(buffer.len());
+        let end = start.saturating_add(length).min(buffer.len());
+        *position = (*position).saturating_add(length);
+        buffer[start..end].to_vec()
+    };
+    let value = match data_type {
         0x00 => Value::Null,
-        0x08 | 0x10 | 0x18 | 0x20 | 0x28 | 0x30 => json!(take(1, position)[0]),
+        0x08 | 0x10 | 0x18 | 0x20 | 0x28 | 0x30 => {
+            json!(take_exact(1, position)?[0])
+        }
         0x09 | 0x19 | 0x21 | 0x29 | 0x31 | 0xe8 | 0xe9 => {
-            let bytes = take(2, position);
+            let bytes = take_exact(2, position)?;
             json!(u16::from_le_bytes([bytes[0], bytes[1]]))
         }
-        0x0a | 0x1a | 0x22 | 0x2a => json!(read_uint(&take(3, position))),
-        0x0b | 0x1b | 0x23 | 0x2b => json!(read_uint(&take(4, position))),
-        0x0c | 0x1c | 0x24 | 0x2c => json!(read_uint(&take(5, position))),
-        0x0d | 0x1d | 0x25 | 0x2d => json!(read_uint(&take(6, position))),
-        0x0e | 0x1e | 0x26 | 0x2e => json!(read_uint(&take(7, position))),
-        0x0f | 0x1f | 0x27 | 0x2f => json!(read_uint(&take(8, position))),
+        0x0a | 0x1a | 0x22 | 0x2a => json!(read_uint(&take_exact(3, position)?)),
+        0x0b | 0x1b | 0x23 | 0x2b => json!(read_uint(&take_exact(4, position)?)),
+        0x0c | 0x1c | 0x24 | 0x2c => json!(read_uint(&take_exact(5, position)?)),
+        0x0d | 0x1d | 0x25 | 0x2d => json!(read_uint(&take_exact(6, position)?)),
+        0x0e | 0x1e | 0x26 | 0x2e => json!(read_uint(&take_exact(7, position)?)),
+        0x0f | 0x1f | 0x27 | 0x2f => json!(read_uint(&take_exact(8, position)?)),
         0x38 => {
-            let bytes = take(2, position);
+            let bytes = take_exact(2, position)?;
             json!(half_to_f32(u16::from_le_bytes([bytes[0], bytes[1]])) as f64)
         }
         0x39 => {
-            let bytes = take(4, position);
+            let bytes = take_exact(4, position)?;
             json!(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64)
         }
         0x3a => {
-            let bytes = take(8, position);
+            let bytes = take_exact(8, position)?;
             json!(f64::from_le_bytes([
                 bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]
             ]))
         }
         0x41 | 0x43 => {
             let length = if data_type == 0x41 {
-                take(1, position).first().copied().unwrap_or(0) as usize
+                take_exact(1, position)?[0] as usize
             } else {
-                let bytes = take(2, position);
+                let bytes = take_exact(2, position)?;
                 u16::from_le_bytes([bytes[0], bytes[1]]) as usize
             };
-            let bytes = take(length, position);
+            let bytes = take_short(length, position);
             json!(bytes)
         }
         0x42 | 0x44 => {
             let length = if data_type == 0x42 {
-                take(1, position).first().copied().unwrap_or(0) as usize
+                take_exact(1, position)?[0] as usize
             } else {
-                let bytes = take(2, position);
+                let bytes = take_exact(2, position)?;
                 u16::from_le_bytes([bytes[0], bytes[1]]) as usize
             };
-            json!(String::from_utf8_lossy(&take(length, position)).to_string())
+            json!(String::from_utf8_lossy(&take_short(length, position)).to_string())
         }
-        0xe2 => json!(read_uint(&take(4, position))),
+        0xe2 => json!(read_uint(&take_exact(4, position)?)),
         0xf0 => {
-            let bytes = take(8, position);
+            let bytes = take_exact(8, position)?;
             let mut reversed = bytes;
             reversed.reverse();
             json!(format!(
@@ -610,36 +658,42 @@ pub(crate) fn read_data_type(buffer: &[u8], position: &mut usize, data_type: u8)
                     .collect::<String>()
             ))
         }
-        0xf1 => json!(take(16, position)),
+        0xf1 => json!(take_exact(16, position)?),
         0x4c => {
-            let bytes = take(2, position);
+            let bytes = take_exact(2, position)?;
             let count = u16::from_le_bytes([bytes[0], bytes[1]]);
             if count == 0xffff {
-                return json!([]);
+                return Ok(json!([]));
             }
             let mut items = Vec::new();
             for _ in 0..count {
-                let element_type = take(1, position)[0];
-                let value = read_data_type(buffer, position, element_type);
+                let element_type = take_exact(1, position)?[0];
+                let value = read_data_type_depth(buffer, position, element_type, depth + 1)?;
                 items.push(json!({"elmType": element_type, "elmVal": value}));
             }
             json!(items)
         }
         0x48 => {
-            let element_type = take(1, position)[0];
-            let bytes = take(2, position);
+            let element_type = take_exact(1, position)?[0];
+            let bytes = take_exact(2, position)?;
             let count = u16::from_le_bytes([bytes[0], bytes[1]]);
             if count == 0xffff {
-                return json!([]);
+                return Ok(json!([]));
             }
             let mut items = Vec::new();
             for _ in 0..count {
-                items.push(read_data_type(buffer, position, element_type));
+                items.push(read_data_type_depth(
+                    buffer,
+                    position,
+                    element_type,
+                    depth + 1,
+                )?);
             }
             json!(items)
         }
-        _ => json!(take(1, position)),
-    }
+        _ => json!(take_short(1, position)),
+    };
+    Ok(value)
 }
 
 fn is_analog(data_type: u8) -> bool {
@@ -859,7 +913,12 @@ fn encode_payload(command: &str, payload: &Value, buffer: &mut Vec<u8>) {
     }
 }
 
-fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_name: &str) -> Value {
+fn decode_payload(
+    command: &str,
+    buffer: &[u8],
+    header_length: usize,
+    cluster_name: &str,
+) -> Result<Value, FrameParseError> {
     let mut position = header_length.min(buffer.len());
     let read_u8 = |position: &mut usize| -> u8 {
         let value = buffer.get(*position).copied().unwrap_or(0);
@@ -872,28 +931,30 @@ fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_na
         *position += 2;
         u16::from_le_bytes([first, second])
     };
-    let read_selector = |position: &mut usize| -> Value {
+    let read_selector = |position: &mut usize| -> Result<Value, FrameParseError> {
         let indicator = read_u8(position);
         if indicator == 0 {
-            return json!({"indicatorType": 0});
+            return Ok(json!({"indicatorType": 0}));
         }
         if indicator < 0x10 {
             let mut indexes = Vec::new();
             for _ in 0..indicator {
                 indexes.push(json!(read_u16(position)));
             }
-            return json!({"indexes": indexes});
+            return Ok(json!({"indexes": indexes}));
         }
-        panic!("Read structured selector was outside [0-15] range.");
+        Err(FrameParseError::Other(
+            "Read structured selector was outside [0-15] range.".to_string(),
+        ))
     };
     let mut items = Vec::new();
-    match command {
+    let value = match command {
         "read" | "readStructured" => {
             while position < buffer.len() {
                 let attr_id = read_u16(&mut position);
                 let mut item = json!({"attrId": attr_id});
                 if command == "readStructured" {
-                    item["selector"] = read_selector(&mut position);
+                    item["selector"] = read_selector(&mut position)?;
                 }
                 items.push(item);
             }
@@ -916,11 +977,11 @@ fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_na
                     // Skip the length byte; upstream readMiStruct treats it as
                     // a field-count bound and stops at the buffer end.
                     let mut inner = position + 1;
-                    let value = read_mi_struct(buffer, &mut inner);
+                    let value = read_mi_struct(buffer, &mut inner)?;
                     position = buffer.len();
                     value
                 } else {
-                    read_data_type(buffer, &mut position, data_type)
+                    read_data_type(buffer, &mut position, data_type)?
                 };
                 if attr_id == 0xff01 && data_type == 0x42 {
                     // Already converted.
@@ -946,11 +1007,11 @@ fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_na
                 let attr_id = read_u16(&mut position);
                 let mut item = json!({"attrId": attr_id});
                 if command == "writeStructured" {
-                    item["selector"] = read_selector(&mut position);
+                    item["selector"] = read_selector(&mut position)?;
                 }
                 let data_type = read_u8(&mut position);
                 item["dataType"] = json!(data_type);
-                let data = read_data_type(buffer, &mut position, data_type);
+                let data = read_data_type(buffer, &mut position, data_type)?;
                 if command == "writeStructured" {
                     item["elementData"] = data;
                 } else {
@@ -998,7 +1059,7 @@ fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_na
                             break;
                         }
                         let attr_id = read_u16(&mut position);
-                        let selector = read_selector(&mut position);
+                        let selector = read_selector(&mut position)?;
                         items.push(
                             json!({"status": status, "attrId": attr_id, "selector": selector}),
                         );
@@ -1025,7 +1086,7 @@ fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_na
                     item["minRepIntval"] = json!(min);
                     item["maxRepIntval"] = json!(max);
                     if is_analog(data_type) && position < buffer.len() {
-                        item["repChange"] = read_data_type(buffer, &mut position, data_type);
+                        item["repChange"] = read_data_type(buffer, &mut position, data_type)?;
                     }
                 } else {
                     item["timeout"] = json!(read_u16(&mut position));
@@ -1036,7 +1097,7 @@ fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_na
         }
         "configReportRsp" => {
             if position >= buffer.len() {
-                return json!([]);
+                return Ok(json!([]));
             }
             let first_status = read_u8(&mut position);
             if position + 1 < buffer.len() {
@@ -1089,7 +1150,7 @@ fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_na
                     item["minRepIntval"] = json!(min);
                     item["maxRepIntval"] = json!(max);
                     if is_analog(data_type) && position < buffer.len() {
-                        item["repChange"] = read_data_type(buffer, &mut position, data_type);
+                        item["repChange"] = read_data_type(buffer, &mut position, data_type)?;
                     }
                 } else if status == 0 && direction == 1 {
                     item["timeout"] = json!(read_u16(&mut position));
@@ -1145,10 +1206,11 @@ fn decode_payload(command: &str, buffer: &[u8], header_length: usize, cluster_na
             let _ = cluster_name;
             Value::Null
         }
-    }
+    };
+    Ok(value)
 }
 
-fn read_mi_struct(buffer: &[u8], position: &mut usize) -> Value {
+fn read_mi_struct(buffer: &[u8], position: &mut usize) -> Result<Value, FrameParseError> {
     let mut output = serde_json::Map::new();
     while *position < buffer.len() {
         let id = buffer[*position];
@@ -1158,7 +1220,7 @@ fn read_mi_struct(buffer: &[u8], position: &mut usize) -> Value {
         }
         let data_type = buffer[*position];
         *position += 1;
-        let value = read_data_type(buffer, position, data_type);
+        let value = read_data_type(buffer, position, data_type)?;
         output.insert(id.to_string(), value);
         let remaining = buffer.len() - *position;
         if remaining <= 1 {
@@ -1169,7 +1231,7 @@ fn read_mi_struct(buffer: &[u8], position: &mut usize) -> Value {
             break;
         }
     }
-    Value::Object(output)
+    Ok(Value::Object(output))
 }
 
 fn header_to_string(header: &Header) -> String {
@@ -1199,11 +1261,15 @@ fn resolve_command(
     key: CommandRef,
     is_specific: bool,
     server_to_client: bool,
-) -> Command {
+) -> Result<Command, FrameParseError> {
     if !is_specific {
         return match key {
-            CommandRef::Id(id) => Utils::get_global_command(id),
-            CommandRef::Name(name) => Utils::get_global_command(name),
+            CommandRef::Id(id) => {
+                Utils::try_get_global_command(id).map_err(|_| FrameParseError::Status(0x81))
+            }
+            CommandRef::Name(name) => {
+                Utils::try_get_global_command(name).map_err(|_| FrameParseError::Status(0x81))
+            }
         };
     }
 
@@ -1230,12 +1296,7 @@ fn resolve_command(
             }),
         CommandRef::Name(name) => primary.get(name).or_else(|| secondary.get(name)),
     };
-    found.cloned().unwrap_or_else(|| {
-        panic!(
-            "Command {key:?} does not exist for cluster '{}'",
-            cluster.name
-        )
-    })
+    found.cloned().ok_or(FrameParseError::Status(0x81))
 }
 
 fn command_to_string(command: &Command, frame_type: FrameType) -> String {
@@ -1543,7 +1604,11 @@ fn encode_parameters(command: &Command, payload: &Value, buffer: &mut Vec<u8>) {
     }
 }
 
-fn decode_parameters(command: &Command, buffer: &[u8], header_length: usize) -> Value {
+fn decode_parameters(
+    command: &Command,
+    buffer: &[u8],
+    header_length: usize,
+) -> Result<Value, FrameParseError> {
     let mut position = header_length.min(buffer.len());
     let mut payload = serde_json::Map::new();
     for parameter in &command.parameters {
@@ -1565,13 +1630,17 @@ fn decode_parameters(command: &Command, buffer: &[u8], header_length: usize) -> 
             if parameter.name == "minimumBlockPeriod" {
                 break;
             }
-            panic!("INVALID_FIELD");
+            return Err(FrameParseError::Status(0x85));
         }
         let value = if parameter.name == "grouplist" {
             let count = payload
                 .get("groupcount")
                 .and_then(Value::as_u64)
-                .unwrap_or(0);
+                .unwrap_or(0) as usize;
+            let needed = count.checked_mul(2).ok_or(FrameParseError::Status(0x85))?;
+            if remaining < needed {
+                return Err(FrameParseError::Status(0x85));
+            }
             let mut items = Vec::new();
             for _ in 0..count {
                 let bytes = &buffer[position..position + 2];
@@ -1583,7 +1652,9 @@ fn decode_parameters(command: &Command, buffer: &[u8], header_length: usize) -> 
             let mut buffalo = BuffaloZcl::new(buffer.to_vec());
             buffalo.set_position(position);
             let options = json!({"payload": current});
-            let value = buffalo.read(parameter_type_code(parameter), &options);
+            let value = buffalo
+                .try_read(parameter_type_code(parameter), &options)
+                .map_err(|_| FrameParseError::Status(0x85))?;
             position = buffalo.get_position();
             value
         } else {
@@ -1592,22 +1663,24 @@ fn decode_parameters(command: &Command, buffer: &[u8], header_length: usize) -> 
                 if parameter.name == "minimumBlockPeriod" {
                     break;
                 }
-                panic!("INVALID_FIELD");
+                return Err(FrameParseError::Status(0x85));
             }
             read_data_type(buffer, &mut position, parameter.r#type as u8)
+                .map_err(|_| FrameParseError::Status(0x85))?
         };
         let value = if matches!(value, Value::Array(_) | Value::Object(_)) {
             value
         } else {
-            crate::zspec::zcl::utils::Utils::process_parameter_read(
+            crate::zspec::zcl::utils::Utils::try_process_parameter_read(
                 parameter,
                 crate::zspec::zcl::utils::ZclValue::from_json(&value),
             )
+            .map_err(|_| FrameParseError::Status(0x85))?
             .to_json()
         };
         payload.insert(parameter.name.to_string(), value);
     }
-    Value::Object(payload)
+    Ok(Value::Object(payload))
 }
 
 fn parameter_size(parameter: &Parameter, payload: &serde_json::Map<String, Value>) -> usize {

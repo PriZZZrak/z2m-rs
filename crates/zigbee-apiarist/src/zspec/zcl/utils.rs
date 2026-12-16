@@ -882,6 +882,13 @@ impl Utils {
 
     /// Upstream `Utils.getGlobalCommand(key)`.
     pub fn get_global_command(key: impl Into<CommandKey>) -> Command {
+        Self::try_get_global_command(key).unwrap_or_else(|message| panic!("{message}"))
+    }
+
+    /// Fallible variant of `Utils.getGlobalCommand(key)` used by the ZCL
+    /// frame decoder so unknown foundation commands become typed parse errors
+    /// instead of panics (upstream throws `ZclStatusError(UNSUP_COMMAND)`).
+    pub fn try_get_global_command(key: impl Into<CommandKey>) -> Result<Command, String> {
         use crate::zspec::zcl::definition::foundation::Foundation;
         let key = key.into();
         let detail = match &key {
@@ -913,7 +920,7 @@ impl Utils {
                 0x14 => "discoverCommandsGenRsp",
                 0x15 => "discoverExt",
                 0x16 => "discoverExtRsp",
-                _ => panic!("Status 'UNSUP_COMMAND' foundation:{detail}"),
+                _ => return Err(format!("Status 'UNSUP_COMMAND' foundation:{detail}")),
             },
             CommandKey::Name(name) => match name.as_str() {
                 "read" => "read",
@@ -939,7 +946,7 @@ impl Utils {
                 "discoverCommandsGenRsp" => "discoverCommandsGenRsp",
                 "discoverExt" => "discoverExt",
                 "discoverExtRsp" => "discoverExtRsp",
-                _ => panic!("Status 'UNSUP_COMMAND' foundation:{detail}"),
+                _ => return Err(format!("Status 'UNSUP_COMMAND' foundation:{detail}")),
             },
         };
         let (id, response) = match name {
@@ -969,10 +976,10 @@ impl Utils {
             _ => unreachable!(),
         };
         let command = Command::new(name, id);
-        match response {
+        Ok(match response {
             Some(response) => command.with_response(response),
             None => command,
-        }
+        })
     }
 
     /// Upstream `Utils.isClusterName(name)`.
@@ -1026,7 +1033,18 @@ impl Utils {
 
     /// Upstream `Utils.processParameterRead(parameter, value)`.
     pub fn process_parameter_read(parameter: &Parameter, value: ZclValue) -> ZclValue {
-        process_read(parameter_fields(parameter), value)
+        Self::try_process_parameter_read(parameter, value)
+            .unwrap_or_else(|message| panic!("{message}"))
+    }
+
+    /// Fallible variant of `processParameterRead` for the frame decoder.
+    /// Upstream `parsePayloadCluster` catches these throws and converts them
+    /// to `ZclStatusError(INVALID_FIELD)`.
+    pub fn try_process_parameter_read(
+        parameter: &Parameter,
+        value: ZclValue,
+    ) -> Result<ZclValue, String> {
+        try_process_read(parameter_fields(parameter), value)
     }
 }
 
@@ -1114,36 +1132,40 @@ fn process_write(entry: EntryFields<'_>, value: ZclValue) -> ZclValue {
 }
 
 fn process_read(entry: EntryFields<'_>, value: ZclValue) -> ZclValue {
+    try_process_read(entry, value).unwrap_or_else(|message| panic!("{message}"))
+}
+
+fn try_process_read(entry: EntryFields<'_>, value: ZclValue) -> Result<ZclValue, String> {
     if value == ZclValue::Null {
-        return value;
+        return Ok(value);
     }
 
     if let Some(default) = entry.default {
         if *default == value {
-            return value;
+            return Ok(value);
         }
     }
 
     if entry.special.contains(&value) {
-        return value;
+        return Ok(value);
     }
 
     if invalid_value(entry.r#type).as_ref() == Some(&value) {
         if let ZclValue::Number(number) = value {
             if Some(number) == entry.min || Some(number) == entry.max {
-                return value;
+                return Ok(value);
             }
         }
 
-        return ZclValue::Number(f64::NAN);
+        return Ok(ZclValue::Number(f64::NAN));
     }
 
-    process_restrictions(&entry, &value);
+    try_process_restrictions(&entry, &value)?;
 
-    value
+    Ok(value)
 }
 
-fn process_restrictions(entry: &EntryFields<'_>, value: &ZclValue) {
+fn try_process_restrictions(entry: &EntryFields<'_>, value: &ZclValue) -> Result<(), String> {
     let number = match value {
         ZclValue::Number(number) => Some(*number),
         _ => None,
@@ -1151,66 +1173,71 @@ fn process_restrictions(entry: &EntryFields<'_>, value: &ZclValue) {
 
     if let (Some(min), Some(number)) = (entry.min, number) {
         if number < min {
-            panic!(
+            return Err(format!(
                 "Status 'INVALID_VALUE' {} requires min of {min}",
                 entry.name
-            );
+            ));
         }
     }
 
     if let (Some(min_excl), Some(number)) = (entry.minExcl, number) {
         if number <= min_excl {
-            panic!(
+            return Err(format!(
                 "Status 'INVALID_VALUE' {} requires min exclusive of {min_excl}",
                 entry.name
-            );
+            ));
         }
     }
 
     if let (Some(max), Some(number)) = (entry.max, number) {
         if number > max {
-            panic!(
+            return Err(format!(
                 "Status 'INVALID_VALUE' {} requires max of {max}",
                 entry.name
-            );
+            ));
         }
     }
 
     if let (Some(max_excl), Some(number)) = (entry.maxExcl, number) {
         if number >= max_excl {
-            panic!(
+            return Err(format!(
                 "Status 'INVALID_VALUE' {} requires max exclusive of {max_excl}",
                 entry.name
-            );
+            ));
         }
     }
 
     if let Some(length) = entry.length {
         if !value.is_len(length) {
-            panic!(
+            return Err(format!(
                 "Status 'INVALID_VALUE' {} requires length of {length}",
                 entry.name
-            );
+            ));
         }
     }
 
     if let Some(min_len) = entry.minLen {
         if value.len() < min_len {
-            panic!(
+            return Err(format!(
                 "Status 'INVALID_VALUE' {} requires min length of {min_len}",
                 entry.name
-            );
+            ));
         }
     }
 
     if let Some(max_len) = entry.maxLen {
         if value.len() > max_len {
-            panic!(
+            return Err(format!(
                 "Status 'INVALID_VALUE' {} requires max length of {max_len}",
                 entry.name
-            );
+            ));
         }
     }
+    Ok(())
+}
+
+fn process_restrictions(entry: &EntryFields<'_>, value: &ZclValue) {
+    try_process_restrictions(entry, value).unwrap_or_else(|message| panic!("{message}"));
 }
 
 /// Upstream `ZCL_TYPE_INVALID_BY_TYPE`.

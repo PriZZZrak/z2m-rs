@@ -1868,10 +1868,42 @@ impl Controller {
                         &format!("Failed to parse frame: ZCL status error '{status}'"),
                         NS,
                     );
+                    let ieee = device
+                        .as_ref()
+                        .map(|device| device.ieee_addr())
+                        .unwrap_or_else(|| payload.address.to_string());
+                    let status_name =
+                        crate::zspec::zcl::definition::status::Status::from_u8(status)
+                            .map(|status| status.name())
+                            .unwrap_or("UNKNOWN");
+                    crate::utils::diagnostics::error(
+                        &ieee,
+                        "zclFrame",
+                        &format!(
+                            "ZCL frame parse failed: status=0x{status:02x} ({status_name}), cluster=0x{:04x}, command=0x{:02x}",
+                            payload.cluster_id,
+                            payload
+                                .header
+                                .map(|header| header.command_identifier)
+                                .unwrap_or(0)
+                        ),
+                    );
                     default_response = Some(status);
                 }
                 Err(FrameParseError::Other(error)) => {
                     logger().debug(&format!("Failed to parse frame: {error}"), NS);
+                    let ieee = device
+                        .as_ref()
+                        .map(|device| device.ieee_addr())
+                        .unwrap_or_else(|| payload.address.to_string());
+                    crate::utils::diagnostics::error(
+                        &ieee,
+                        "zclFrame",
+                        &format!(
+                            "ZCL frame parse failed: {error}, cluster=0x{:04x}",
+                            payload.cluster_id
+                        ),
+                    );
                 }
             }
         }
@@ -2668,6 +2700,17 @@ mod tests {
         device.create_endpoint(1).expect("create endpoint");
         device.save(true);
 
+        let errors: Arc<Mutex<Vec<(String, String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured_errors = errors.clone();
+        crate::utils::diagnostics::clear_error_hook();
+        crate::utils::diagnostics::set_error_hook(Arc::new(move |ieee, stage, message| {
+            captured_errors.lock().unwrap().push((
+                ieee.to_string(),
+                stage.to_string(),
+                message.to_string(),
+            ));
+        }));
+
         // Unknown genOnOff command 0xfe -> Upstream ZclStatusError(UNSUP_COMMAND).
         let data = vec![0x01, 5, 0xfe];
         let zcl_payload = ZclPayload {
@@ -2699,6 +2742,20 @@ mod tests {
             Direction::SERVER_TO_CLIENT
         );
         drop(frames);
+
+        let captured = errors.lock().unwrap();
+        assert_eq!(captured.len(), 1, "expected one zclFrame error event");
+        assert_eq!(captured[0].0, "0x00124b0000000004");
+        assert_eq!(captured[0].1, "zclFrame");
+        assert!(
+            captured[0].2.contains("status=0x81")
+                && captured[0].2.contains("UNSUP_COMMAND")
+                && captured[0].2.contains("cluster=0x0006"),
+            "unexpected error: {}",
+            captured[0].2
+        );
+        drop(captured);
+        crate::utils::diagnostics::clear_error_hook();
 
         controller.stop().await.expect("stop");
         let _ = std::fs::remove_file(path);

@@ -40,16 +40,17 @@ truncated at 16 KiB.
 | `mqtt_in` / `mqtt_out` / `mqtt_state` | operational | topic, payload, QoS, retain, connect/error |
 | `health` | operational | `bridge/health` payload |
 | `runtime` | operational | RSS, VmSize, JS heap, jobs, timers, queue depth/backpressure, GC, dropped/written/shipped/failure counters; every 60 s |
-| `error` | operational | fromZigbee/host/stage errors |
+| `error` | operational | fromZigbee/host/stage errors; handled ZCL frame parse failures use `stage: zclFrame` and include `status=0x.. (NAME)` |
 | `host_request` / `host_result` | extended | ZCL/ZDO host operation and result with correlation id |
 | `converter_call` | extended | fromZigbee/toZigbee/configure/onEvent and key |
 | `znp_frame` | full | raw serial/TCP bytes, `rx`/`tx` |
 | `znp_message` | extended | decoded ZNP subsystem/command/payload |
 
-`panic` lifecycle records also cover panics caught at a handler or codec
-boundary (for example an unknown ZCL command from an already removed device),
-so it is not by itself evidence of a process crash; see `ZCL-001` in the
-backlog before treating it as one.
+`panic` lifecycle records cover unexpected panics only. Handled ZCL frame
+parse failures (for example an unknown command from an already removed device,
+`UNSUP_COMMAND` 0x81) now return typed `FrameParseError` values from the codec
+and are recorded as `error` events with `stage: zclFrame` and the upstream
+status code; they do not emit `lifecycle: panic` (ZCL-001).
 
 The ZNP hooks are two function pointers in
 `zigbee-apiarist::utils::diagnostics`; with no observer the hot path is one

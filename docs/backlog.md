@@ -101,7 +101,7 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   200 ms, so no prepare lane is needed. Evidence:
   `backups/20261211-wp7-pairing/RESULTS.md` and `latency.json`.
 
-## ZCL-001 — handled parse failures are recorded as panics (low priority)
+## ZCL-001 — handled parse failures are recorded as panics (closed in 0.1.3)
 
 - **Observed:** Routerich rc20 (`60702e97`, 2026-12-04): after the Moes
   `ZT-B-EU1` and a Tuya 3-key remote were removed, their `genOnOff` command
@@ -111,19 +111,29 @@ to materialization. `lazy_loader` 10/10, `lazy_dispatch` 4/4 and
   `try_from_buffer` returned the unsupported-command status, the controller
   answered it and kept running. Extracted evidence:
   `backups/20261205-router-logs-extracted/`.
-- **Cause:** the codec port signals the upstream `ZclStatusError` with a
-  panic. The `try_from_buffer` boundary catches it as intended, but the panic
-  hook has already emitted a `lifecycle: panic` line, so an expected parse
-  failure looks like a crash in telemetry.
-- **Decision (2026-12-05):** accepted as low-priority debt. The catch boundary
-  already matches upstream's `try/catch`; converting the codec to `Result`
-  would touch every decode call site. `docs/observability.md` now warns that
-  caught panics are included in `panic` events.
-- **Revisit if:** panic telemetry starts hiding real crashes, the codec is
-  refactored for another reason, or the fuzzing work in
-  [FUZZ-001](#fuzz-001--coverage-guided-fuzzing-for-untrusted-parsers-planned-for-013)
-  needs the decode path to return typed errors. Then return a typed error
-  instead of a panic and record it as `error` with the upstream status code.
+- **Cause:** the codec port signaled upstream `ZclStatusError` with a panic.
+  The `try_from_buffer` boundary caught it as intended, but the panic hook had
+  already emitted a `lifecycle: panic` line, so an expected parse failure
+  looked like a crash in telemetry.
+- **Resolution (2026-12-16, 0.1.3):** the ZCL decoder now returns typed
+  `FrameParseError` values directly instead of panicking through
+  `catch_unwind`. `frame.rs` `try_from_buffer`/`parse_frame`,
+  `decode_parameters` (including buffalo reads, structured selectors and
+  parameter post-processing), `decode_payload`/`read_data_type` (with bounded
+  nesting and safety for truncated data), `BuffaloZcl::try_read`, and
+  fallible `Utils::try_get_global_command`/`try_process_parameter_read` all
+  return `FrameParseError::Status(code)` for upstream status errors
+  (`0x81` UNSUP_COMMAND, `0x85` INVALID_FIELD, `0xfe` etc. as applicable) or
+  `Other` with a message. The infallible `Frame::from_buffer`/`BuffaloZcl::read`
+  wrappers still panic for model/test compatibility.
+  `Controller::on_zcl_payload` records handled failures through the new
+  `diagnostics::error` hook as a telemetry `error` event with
+  `stage: "zclFrame"` and a message containing `status=0x.. (NAME)` plus
+  cluster/command, while still sending the upstream `defaultResponse` for
+  status errors. The ZCL-001 regression fixtures (`genOnOff` command `0xfd`,
+  truncated payload, unknown global command) assert typed status errors and
+  the controller error hook. `docs/observability.md` and
+  `docs/parity-matrix.md` are updated.
 
 ## MEM-002 — native VmSize/RSS growth (partially fixed; rc2 gate failed, rc3 planned)
 

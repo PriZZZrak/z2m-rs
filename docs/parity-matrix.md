@@ -151,14 +151,16 @@ Known deviations:
 - The `zdoResponse` event carries `clusterId`/`response` through the adapter
   event channel instead of an `EventEmitter`; the controller dispatch behaviour
   and ordering are identical (single consumer loop).
-- `Frame::try_from_buffer` converts codec panics into `FrameParseError`
-  (`Status` for `ZclStatusError` cases, `Other` otherwise). `INVALID_FIELD`
-  (0x85) and unknown command/global-command lookups (0x81) map to the upstream
-  status, so `defaultResponse` is populated for those cases. With the full
-  129-cluster catalog, unknown numeric cluster ids now map to
-  `UNSUPPORTED_CLUSTER` (0xc3). Other parse failures remain non-status errors
-  without a default response, matching upstream (only `ZclStatusError` sets
-  `defaultResponse`).
+- `Frame::try_from_buffer` is a typed decoder and returns `FrameParseError`
+  directly (`Status` for upstream `ZclStatusError` cases, `Other` otherwise);
+  it no longer relies on panic/catch_unwind. `INVALID_FIELD` (0x85) and
+  unknown command/global-command lookups (0x81) map to the upstream status, so
+  `defaultResponse` is populated for those cases. With the full 129-cluster
+  catalog, unknown numeric cluster ids now map to `UNSUPPORTED_CLUSTER`
+  (0xc3). Other parse failures remain non-status errors without a default
+  response, matching upstream (only `ZclStatusError` sets `defaultResponse`).
+  The infallible `Frame::from_buffer` wrapper still panics on the same typed
+  errors, matching upstream's throwing contract for model/test call sites.
 
 ### Extension adapter-class cases (52) — deterministic/hardware split (CP-07)
 

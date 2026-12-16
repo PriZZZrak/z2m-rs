@@ -2,6 +2,8 @@
 
 use serde_json::{json, Value};
 
+use crate::zspec::zcl::zcl_frame::FrameParseError;
+
 #[derive(Debug, Clone)]
 pub struct BuffaloZcl {
     pub position: usize,
@@ -37,7 +39,14 @@ impl BuffaloZcl {
     }
 
     pub fn read(&mut self, data_type: u32, options: &Value) -> Value {
-        self.read_type(data_type, options)
+        self.try_read(data_type, options)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Fallible read used by the ZCL frame decoder. Malformed inputs return
+    /// a typed parse error instead of panicking.
+    pub fn try_read(&mut self, data_type: u32, options: &Value) -> Result<Value, FrameParseError> {
+        self.try_read_type(data_type, options, 0)
     }
 
     fn write_type(&mut self, data_type: u32, value: &Value, options: &Value) {
@@ -131,7 +140,8 @@ impl BuffaloZcl {
                     .iter()
                     .enumerate()
                 {
-                    let dtype = extension_field_sets_data_type(cluster, index);
+                    let dtype = try_extension_field_sets_data_type(cluster, index)
+                        .unwrap_or_else(|error| panic!("{error}"));
                     self.write_dtype(dtype as u8, entry);
                 }
             }
@@ -179,19 +189,29 @@ impl BuffaloZcl {
         self.write_dtype(dtype, value);
     }
 
-    fn read_type(&mut self, data_type: u32, options: &Value) -> Value {
+    fn try_read_type(
+        &mut self,
+        data_type: u32,
+        options: &Value,
+        depth: usize,
+    ) -> Result<Value, FrameParseError> {
         use crate::zspec::zcl::definition::enums::{BuffaloZclDataType, DataType};
+        if depth > 32 {
+            return Err(FrameParseError::Other(
+                "ZCL data type nesting is too deep".to_string(),
+            ));
+        }
         if data_type == DataType::NO_DATA as u32 || data_type == DataType::UNKNOWN as u32 {
-            return Value::Null;
+            return Ok(Value::Null);
         }
         if data_type == BuffaloZclDataType::USE_DATA_TYPE as u32 {
             if let Some(nested) = options.get("dataType").and_then(Value::as_u64) {
-                return self.read_type(nested as u32, options);
+                return self.try_read_type(nested as u32, options, depth + 1);
             }
-            return self.read_buffer_value(options);
+            return Ok(self.read_buffer_value(options));
         }
         if data_type == BuffaloZclDataType::BUFFER as u32 {
-            return self.read_buffer_value(options);
+            return Ok(self.read_buffer_value(options));
         }
         if data_type == BuffaloZclDataType::LIST_UINT8 as u32
             || data_type == BuffaloZclDataType::LIST_UINT16 as u32
@@ -209,9 +229,32 @@ impl BuffaloZcl {
             let length = options
                 .get("length")
                 .and_then(Value::as_u64)
-                .unwrap_or_else(|| panic!("Cannot read {name} without length option specified"))
-                as usize;
-            let mut items = Vec::new();
+                .ok_or_else(|| {
+                    FrameParseError::Other(format!(
+                        "Cannot read {name} without length option specified"
+                    ))
+                })? as usize;
+            let item_size = match data_type {
+                value if value == BuffaloZclDataType::LIST_UINT8 as u32 => 1,
+                value if value == BuffaloZclDataType::LIST_UINT16 as u32 => 2,
+                value if value == BuffaloZclDataType::LIST_UINT24 as u32 => 3,
+                value if value == BuffaloZclDataType::LIST_UINT32 as u32 => 4,
+                _ => 3,
+            };
+            let needed = length
+                .checked_mul(item_size)
+                .ok_or_else(|| FrameParseError::Other("ZCL list length overflow".to_string()))?;
+            if self
+                .buffer
+                .len()
+                .saturating_sub(self.position.min(self.buffer.len()))
+                < needed
+            {
+                return Err(FrameParseError::Other(
+                    "Unexpected end of ZCL payload".to_string(),
+                ));
+            }
+            let mut items = Vec::with_capacity(length.min(self.buffer.len()));
             for _ in 0..length {
                 items.push(match data_type {
                     value if value == BuffaloZclDataType::LIST_UINT8 as u32 => {
@@ -232,23 +275,38 @@ impl BuffaloZcl {
                     }),
                 });
             }
-            return Value::Array(items);
+            return Ok(Value::Array(items));
         }
         if data_type == BuffaloZclDataType::BIG_ENDIAN_UINT24 as u32 {
             let bytes = self.read_bytes(3);
-            return json!(
-                (u64::from(bytes[0]) << 16) | (u64::from(bytes[1]) << 8) | u64::from(bytes[2])
-            );
+            return Ok(json!(
+                (u64::from(bytes.first().copied().unwrap_or(0)) << 16)
+                    | (u64::from(bytes.get(1).copied().unwrap_or(0)) << 8)
+                    | u64::from(bytes.get(2).copied().unwrap_or(0))
+            ));
         }
         if data_type == BuffaloZclDataType::LIST_MIBOXER_ZONES as u32 {
             let count = self.read_u8() as usize;
-            let mut items = Vec::new();
+            let needed = count
+                .checked_mul(3)
+                .ok_or_else(|| FrameParseError::Other("ZCL list length overflow".to_string()))?;
+            if self
+                .buffer
+                .len()
+                .saturating_sub(self.position.min(self.buffer.len()))
+                < needed
+            {
+                return Err(FrameParseError::Other(
+                    "Unexpected end of ZCL payload".to_string(),
+                ));
+            }
+            let mut items = Vec::with_capacity(count.min(self.buffer.len()));
             for _ in 0..count {
                 let group = self.read_u16();
                 let zone = self.read_u8();
                 items.push(json!({"zoneNum": zone, "groupId": group}));
             }
-            return Value::Array(items);
+            return Ok(Value::Array(items));
         }
         if data_type == BuffaloZclDataType::LIST_TUYA_DATAPOINT_VALUES as u32 {
             let mut items = Vec::new();
@@ -266,42 +324,61 @@ impl BuffaloZcl {
                     "data": self.read_bytes(length),
                 }));
             }
-            return Value::Array(items);
+            return Ok(Value::Array(items));
         }
         if data_type == BuffaloZclDataType::EXTENSION_FIELD_SETS as u32 {
             let mut items = Vec::new();
             while self.is_more_by(3) {
                 let cluster = self.read_u16();
                 let length = self.read_u8() as usize;
-                let end = self.position + length;
+                let end = self.position.saturating_add(length);
                 if !self.is_more_by(length) {
                     break;
                 }
                 let mut ext_field = Vec::new();
                 let mut index = 0usize;
                 while self.position < end {
-                    let dtype = extension_field_sets_data_type(cluster, index);
-                    ext_field.push(self.read_dtype(dtype as u8));
+                    let dtype = try_extension_field_sets_data_type(cluster, index)?;
+                    ext_field.push(self.try_read_dtype(dtype as u8, depth + 1)?);
                     index += 1;
                 }
                 items.push(json!({"clstId": cluster, "len": length, "extField": ext_field}));
             }
-            return Value::Array(items);
+            return Ok(Value::Array(items));
         }
         if data_type == BuffaloZclDataType::LIST_THERMO_TRANSITIONS as u32 {
-            let error = || -> ! {
-                panic!("Cannot read LIST_THERMO_TRANSITIONS without required payload options specified")
+            let missing = || {
+                FrameParseError::Other(
+                    "Cannot read LIST_THERMO_TRANSITIONS without required payload options specified"
+                        .to_string(),
+                )
             };
-            let payload = options.get("payload").unwrap_or_else(|| error());
+            let payload = options.get("payload").ok_or_else(missing)?;
             let mode = payload
                 .get("mode")
                 .and_then(Value::as_u64)
-                .unwrap_or_else(|| error());
+                .ok_or_else(missing)?;
             let count = payload
                 .get("numoftrans")
                 .and_then(Value::as_u64)
-                .unwrap_or_else(|| error());
-            let mut items = Vec::new();
+                .ok_or_else(missing)? as usize;
+            let per_item = 2usize
+                + if mode & 0b01 != 0 { 2 } else { 0 }
+                + if mode & 0b10 != 0 { 2 } else { 0 };
+            let needed = count
+                .checked_mul(per_item)
+                .ok_or_else(|| FrameParseError::Other("ZCL list length overflow".to_string()))?;
+            if self
+                .buffer
+                .len()
+                .saturating_sub(self.position.min(self.buffer.len()))
+                < needed
+            {
+                return Err(FrameParseError::Other(
+                    "Unexpected end of ZCL payload".to_string(),
+                ));
+            }
+            let mut items = Vec::with_capacity(count.min(self.buffer.len()));
             for _ in 0..count {
                 let time = self.read_u16();
                 let mut item = json!({"transitionTime": time});
@@ -313,39 +390,43 @@ impl BuffaloZcl {
                 }
                 items.push(item);
             }
-            return Value::Array(items);
+            return Ok(Value::Array(items));
         }
         if data_type == BuffaloZclDataType::MI_STRUCT as u32 {
-            return self.read_mi_struct();
+            return self.try_read_mi_struct();
         }
         if data_type == BuffaloZclDataType::STRUCTURED_SELECTOR as u32 {
             let first = self.read_u8();
             if first == 0 {
-                return json!({"indicatorType": 0});
+                return Ok(json!({"indicatorType": 0}));
             }
             if first == 0x10 || first == 0x20 {
-                return json!({"indicatorType": first});
+                return Ok(json!({"indicatorType": first}));
             }
-            if first > 32 {
-                panic!("Structured selector indicator outside range");
+            if first >= 0x10 {
+                return Err(FrameParseError::Other(
+                    "Structured selector indicator outside range".to_string(),
+                ));
             }
             let mut indexes = Vec::new();
             for _ in 0..first {
                 indexes.push(json!(self.read_u16()));
             }
-            return json!({"indexes": indexes});
+            return Ok(json!({"indexes": indexes}));
         }
         if data_type == BuffaloZclDataType::GPD_FRAME as u32 {
-            return self.read_gpd_frame(options);
+            return self.try_read_gpd_frame(options, depth + 1);
         }
         let Some(dtype) = data_type_to_dtype(data_type) else {
-            panic!("Read for '{data_type}' not available");
+            return Err(FrameParseError::Other(format!(
+                "Read for '{data_type}' not available"
+            )));
         };
-        self.read_dtype(dtype)
+        self.try_read_dtype_with(dtype, depth + 1)
     }
 
     fn is_more_by(&self, count: usize) -> bool {
-        self.position + count <= self.buffer.len()
+        self.position.saturating_add(count) <= self.buffer.len()
     }
 
     fn read_buffer_value(&mut self, options: &Value) -> Value {
@@ -423,19 +504,24 @@ impl BuffaloZcl {
         self.write_bytes(&buffer);
     }
 
-    pub(crate) fn read_gpd_frame(&mut self, options: &Value) -> Value {
-        let Some(payload) = options.get("payload") else {
-            panic!("Cannot read GPD_FRAME without required payload options specified");
+    pub(crate) fn try_read_gpd_frame(
+        &mut self,
+        options: &Value,
+        depth: usize,
+    ) -> Result<Value, FrameParseError> {
+        let missing = || {
+            FrameParseError::Other(
+                "Cannot read GPD_FRAME without required payload options specified".to_string(),
+            )
         };
-        let Some(payload_size) = payload.get("payloadSize") else {
-            panic!("Cannot read GPD_FRAME without required payload options specified");
-        };
+        let payload = options.get("payload").ok_or_else(missing)?;
+        let payload_size = payload.get("payloadSize").ok_or_else(missing)?;
         if payload_size.is_null() {
-            return json!({});
+            return Ok(json!({}));
         }
         let size = payload_size.as_u64().unwrap_or(0);
         if size == 0 {
-            return json!({});
+            return Ok(json!({}));
         }
         let size = size as usize;
         let start_position = self.position;
@@ -541,10 +627,15 @@ impl BuffaloZcl {
                 let cluster = gpd_cluster(cluster_id, None);
                 let mut attributes = serde_json::Map::new();
                 while self.position.saturating_sub(start_position) < size {
+                    if self.position >= self.buffer.len() {
+                        return Err(FrameParseError::Other(
+                            "Unexpected end of ZCL payload".to_string(),
+                        ));
+                    }
                     let attribute_id = self.read_u16();
                     let data_type = self.read_u8();
                     let attribute_name = gpd_attribute_name(&cluster, attribute_id, None);
-                    let value = self.read_type(data_type as u32, options);
+                    let value = self.try_read_type(data_type as u32, options, depth)?;
                     attributes.insert(attribute_name, value);
                 }
                 json!({
@@ -560,11 +651,16 @@ impl BuffaloZcl {
                 let cluster = gpd_cluster(cluster_id, Some(manufacturer_code));
                 let mut attributes = serde_json::Map::new();
                 while self.position.saturating_sub(start_position) < size {
+                    if self.position >= self.buffer.len() {
+                        return Err(FrameParseError::Other(
+                            "Unexpected end of ZCL payload".to_string(),
+                        ));
+                    }
                     let attribute_id = self.read_u16();
                     let data_type = self.read_u8();
                     let attribute_name =
                         gpd_attribute_name(&cluster, attribute_id, Some(manufacturer_code));
-                    let value = self.read_type(data_type as u32, options);
+                    let value = self.try_read_type(data_type as u32, options, depth)?;
                     attributes.insert(attribute_name, value);
                 }
                 json!({
@@ -578,12 +674,17 @@ impl BuffaloZcl {
                 // Multi-Cluster Reporting
                 let mut reports = Vec::new();
                 while self.position.saturating_sub(start_position) < size {
+                    if self.position >= self.buffer.len() {
+                        return Err(FrameParseError::Other(
+                            "Unexpected end of ZCL payload".to_string(),
+                        ));
+                    }
                     let cluster_id = self.read_u16();
                     let cluster = gpd_cluster(cluster_id, None);
                     let attribute_id = self.read_u16();
                     let data_type = self.read_u8();
                     let attribute_name = gpd_attribute_name(&cluster, attribute_id, None);
-                    let attr_data = self.read_type(data_type as u32, options);
+                    let attr_data = self.try_read_type(data_type as u32, options, depth)?;
                     reports.push(json!({
                         "clusterID": cluster_id,
                         "clusterName": cluster.name,
@@ -598,13 +699,18 @@ impl BuffaloZcl {
                 let manufacturer_code = self.read_u16();
                 let mut reports = Vec::new();
                 while self.position.saturating_sub(start_position) < size {
+                    if self.position >= self.buffer.len() {
+                        return Err(FrameParseError::Other(
+                            "Unexpected end of ZCL payload".to_string(),
+                        ));
+                    }
                     let cluster_id = self.read_u16();
                     let cluster = gpd_cluster(cluster_id, Some(manufacturer_code));
                     let attribute_id = self.read_u16();
                     let data_type = self.read_u8();
                     let attribute_name =
                         gpd_attribute_name(&cluster, attribute_id, Some(manufacturer_code));
-                    let attr_data = self.read_type(data_type as u32, options);
+                    let attr_data = self.try_read_type(data_type as u32, options, depth)?;
                     reports.push(json!({
                         "clusterID": cluster_id,
                         "clusterName": cluster.name,
@@ -624,6 +730,11 @@ impl BuffaloZcl {
                 };
                 let mut records = Vec::new();
                 while self.position.saturating_sub(start_position) < size {
+                    if self.position >= self.buffer.len() {
+                        return Err(FrameParseError::Other(
+                            "Unexpected end of ZCL payload".to_string(),
+                        ));
+                    }
                     let cluster_id = self.read_u16();
                     let records_length = self.read_u8() as usize / 2;
                     let mut attributes = Vec::new();
@@ -651,6 +762,11 @@ impl BuffaloZcl {
                 };
                 let mut records = Vec::new();
                 while self.position.saturating_sub(start_position) < size {
+                    if self.position >= self.buffer.len() {
+                        return Err(FrameParseError::Other(
+                            "Unexpected end of ZCL payload".to_string(),
+                        ));
+                    }
                     let cluster_id = self.read_u16();
                     let cluster = gpd_cluster(cluster_id, manufacturer);
                     let records_length = self.read_u8();
@@ -658,13 +774,18 @@ impl BuffaloZcl {
                     let mut read_length = 0usize;
 
                     while read_length < records_length as usize {
+                        if self.position >= self.buffer.len() {
+                            return Err(FrameParseError::Other(
+                                "Unexpected end of ZCL payload".to_string(),
+                            ));
+                        }
                         let start_pos = self.position;
                         let attribute_id = self.read_u16();
                         let status = self.read_u8();
                         let data_type = self.read_u8();
                         let attribute_name =
                             gpd_attribute_name(&cluster, attribute_id, manufacturer);
-                        let value = self.read_type(data_type as u32, options);
+                        let value = self.try_read_type(data_type as u32, options, depth)?;
                         attributes
                             .insert(attribute_name, json!({"status": status, "attrData": value}));
                         read_length += self.position.saturating_sub(start_pos);
@@ -692,18 +813,18 @@ impl BuffaloZcl {
             }
         };
 
-        self.set_position(start_position + size);
+        self.set_position(start_position.saturating_add(size));
 
-        result
+        Ok(result)
     }
 
-    fn read_mi_struct(&mut self) -> Value {
+    fn try_read_mi_struct(&mut self) -> Result<Value, FrameParseError> {
         if self.buffer.get(self.position) == Some(&0xff) {
             self.position += 1;
-            return json!({});
+            return Ok(json!({}));
         }
         let length = self.read_u8() as usize;
-        let end = (self.position + length).min(self.buffer.len());
+        let end = self.position.saturating_add(length).min(self.buffer.len());
         let mut output = serde_json::Map::new();
         while self.position < end {
             let id = self.read_u8();
@@ -711,11 +832,11 @@ impl BuffaloZcl {
                 break;
             }
             let dtype = self.read_u8();
-            let value = self.read_dtype_u8(dtype);
+            let value = self.try_read_dtype_with(dtype, 0)?;
             output.insert(id.to_string(), value);
         }
         self.position = self.buffer.len();
-        Value::Object(output)
+        Ok(Value::Object(output))
     }
 
     fn write_dtype(&mut self, dtype: u8, value: &Value) {
@@ -879,144 +1000,144 @@ impl BuffaloZcl {
         self.write_uint(number, length);
     }
 
-    fn read_dtype(&mut self, dtype: u8) -> Value {
-        self.read_dtype_with(dtype)
+    fn try_read_dtype(&mut self, dtype: u8, depth: usize) -> Result<Value, FrameParseError> {
+        self.try_read_dtype_with(dtype, depth)
     }
 
-    fn read_dtype_u8(&mut self, dtype: u8) -> Value {
-        self.read_dtype_with(dtype)
-    }
-
-    fn read_dtype_with(&mut self, dtype: u8) -> Value {
+    fn try_read_dtype_with(&mut self, dtype: u8, depth: usize) -> Result<Value, FrameParseError> {
         use crate::zspec::zcl::definition::enums::DataType;
-        if dtype == DataType::DATE as u8 {
+        if depth > 32 {
+            return Err(FrameParseError::Other(
+                "ZCL data type nesting is too deep".to_string(),
+            ));
+        }
+        let value = if dtype == DataType::DATE as u8 {
             let year = self.read_u8();
             let month = self.read_u8();
             let day = self.read_u8();
             let week = self.read_u8();
-            return json!({
+            json!({
                 "year": date_part(year, true),
                 "month": date_part(month, false),
                 "dayOfMonth": date_part(day, false),
                 "dayOfWeek": date_part(week, false),
-            });
-        }
-        if dtype == DataType::TOD as u8 {
-            return json!({
+            })
+        } else if dtype == DataType::TOD as u8 {
+            json!({
                 "hours": date_part(self.read_u8(), false),
                 "minutes": date_part(self.read_u8(), false),
                 "seconds": date_part(self.read_u8(), false),
                 "hundredths": date_part(self.read_u8(), false),
-            });
-        }
-        if dtype == DataType::ARRAY as u8 {
+            })
+        } else if dtype == DataType::ARRAY as u8 {
             let element_type = self.read_u8();
             let count = self.read_u16();
             if count == 0xffff {
-                return json!([]);
+                json!([])
+            } else {
+                let mut items = Vec::with_capacity((count as usize).min(self.buffer.len()));
+                for _ in 0..count {
+                    items.push(self.try_read_dtype_with(element_type, depth + 1)?);
+                }
+                Value::Array(items)
             }
-            let mut items = Vec::new();
-            for _ in 0..count {
-                items.push(self.read_dtype_with(element_type));
-            }
-            return Value::Array(items);
-        }
-        if dtype == DataType::STRUCT as u8 {
+        } else if dtype == DataType::STRUCT as u8 {
             let count = usize::from(self.read_u8()) | (usize::from(self.read_u8()) << 8);
             if count == 0xffff {
-                return json!([]);
+                json!([])
+            } else {
+                let mut items = Vec::with_capacity(count.min(self.buffer.len()));
+                for _ in 0..count {
+                    let element_type = self.read_u8();
+                    let value = self.try_read_dtype_with(element_type, depth + 1)?;
+                    items.push(json!({"elmType": element_type, "elmVal": value}));
+                }
+                Value::Array(items)
             }
-            let mut items = Vec::new();
-            for _ in 0..count {
-                let element_type = self.read_u8();
-                let value = self.read_dtype_with(element_type);
-                items.push(json!({"elmType": element_type, "elmVal": value}));
-            }
-            return Value::Array(items);
-        }
-        if dtype == DataType::OCTET_STR as u8 {
+        } else if dtype == DataType::OCTET_STR as u8 {
             let length = self.read_u8();
             if length == 0xff {
-                return json!([]);
+                json!([])
+            } else {
+                json!(self.read_bytes(length as usize))
             }
-            return json!(self.read_bytes(length as usize));
-        }
-        if dtype == DataType::CHAR_STR as u8 {
+        } else if dtype == DataType::CHAR_STR as u8 {
             let length = self.read_u8();
             if length == 0xff {
-                return json!("");
+                json!("")
+            } else {
+                json!(String::from_utf8_lossy(&self.read_bytes(length as usize)).to_string())
             }
-            return json!(String::from_utf8_lossy(&self.read_bytes(length as usize)).to_string());
-        }
-        if dtype == DataType::LONG_OCTET_STR as u8 {
+        } else if dtype == DataType::LONG_OCTET_STR as u8 {
             let length = self.read_u16();
             if length == 0xffff {
-                return json!([]);
+                json!([])
+            } else {
+                json!(self.read_bytes(length as usize))
             }
-            return json!(self.read_bytes(length as usize));
-        }
-        if dtype == DataType::LONG_CHAR_STR as u8 {
+        } else if dtype == DataType::LONG_CHAR_STR as u8 {
             let length = self.read_u16();
             if length == 0xffff {
-                return json!("");
+                json!("")
+            } else {
+                json!(String::from_utf8_lossy(&self.read_bytes(length as usize)).to_string())
             }
-            return json!(String::from_utf8_lossy(&self.read_bytes(length as usize)).to_string());
-        }
-        if dtype == DataType::IEEE_ADDR as u8 {
+        } else if dtype == DataType::IEEE_ADDR as u8 {
             let bytes = self.read_bytes(8);
             let mut reversed = bytes;
             reversed.reverse();
-            return json!(format!(
+            json!(format!(
                 "0x{}",
                 reversed
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect::<String>()
-            ));
-        }
-        if dtype == DataType::SEC_KEY as u8 {
-            return json!(self.read_bytes(16));
-        }
-        if dtype == DataType::SINGLE_PREC as u8 {
+            ))
+        } else if dtype == DataType::SEC_KEY as u8 {
+            json!(self.read_bytes(16))
+        } else if dtype == DataType::SINGLE_PREC as u8 {
             let bytes = self.read_bytes(4);
-            return float_json(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64);
-        }
-        if dtype == DataType::DOUBLE_PREC as u8 {
+            let mut raw = [0u8; 4];
+            raw[..bytes.len().min(4)].copy_from_slice(&bytes[..bytes.len().min(4)]);
+            float_json(f32::from_le_bytes(raw) as f64)
+        } else if dtype == DataType::DOUBLE_PREC as u8 {
             let bytes = self.read_bytes(8);
-            return json!(f64::from_le_bytes([
-                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]
-            ]));
-        }
-        if dtype == DataType::SEMI_PREC as u8 {
-            return json!(half_to_f32(self.read_u16()));
-        }
-        let length = match dtype {
-            0x08 | 0x10 | 0x18 | 0x20 | 0x28 | 0x30 => 1,
-            0x09 | 0x19 | 0x21 | 0x29 | 0x31 | 0xe8 | 0xe9 => 2,
-            0x0a | 0x1a | 0x22 | 0x2a => 3,
-            0x0b | 0x1b | 0x23 | 0x2b | 0xe2 | 0xea => 4,
-            0x0c | 0x1c | 0x24 | 0x2c => 5,
-            0x0d | 0x1d | 0x25 | 0x2d => 6,
-            0x0e | 0x1e | 0x26 | 0x2e => 7,
-            0x0f | 0x1f | 0x27 | 0x2f => 8,
-            _ => 0,
-        };
-        if length == 0 {
-            return Value::Null;
-        }
-        let signed = matches!(dtype, 0x28..=0x2f);
-        let raw = self.read_uint(length);
-        if signed {
-            let bits = length * 8;
-            let sign_bit = 1u64 << (bits - 1);
-            if raw & sign_bit != 0 {
-                json!((raw as i128 - (1i128 << bits)) as i64)
-            } else {
-                json!(raw)
-            }
+            let mut raw = [0u8; 8];
+            raw[..bytes.len().min(8)].copy_from_slice(&bytes[..bytes.len().min(8)]);
+            json!(f64::from_le_bytes(raw))
+        } else if dtype == DataType::SEMI_PREC as u8 {
+            json!(half_to_f32(self.read_u16()))
         } else {
-            json!(raw)
-        }
+            let length = match dtype {
+                0x08 | 0x10 | 0x18 | 0x20 | 0x28 | 0x30 => 1,
+                0x09 | 0x19 | 0x21 | 0x29 | 0x31 | 0xe8 | 0xe9 => 2,
+                0x0a | 0x1a | 0x22 | 0x2a => 3,
+                0x0b | 0x1b | 0x23 | 0x2b | 0xe2 | 0xea => 4,
+                0x0c | 0x1c | 0x24 | 0x2c => 5,
+                0x0d | 0x1d | 0x25 | 0x2d => 6,
+                0x0e | 0x1e | 0x26 | 0x2e => 7,
+                0x0f | 0x1f | 0x27 | 0x2f => 8,
+                _ => 0,
+            };
+            if length == 0 {
+                Value::Null
+            } else {
+                let signed = matches!(dtype, 0x28..=0x2f);
+                let raw = self.read_uint(length);
+                if signed {
+                    let bits = length * 8;
+                    let sign_bit = 1u64 << (bits - 1);
+                    if raw & sign_bit != 0 {
+                        json!((raw as i128 - (1i128 << bits)) as i64)
+                    } else {
+                        json!(raw)
+                    }
+                } else {
+                    json!(raw)
+                }
+            }
+        };
+        Ok(value)
     }
 
     fn write_bytes(&mut self, bytes: &[u8]) {
@@ -1030,9 +1151,14 @@ impl BuffaloZcl {
     fn read_bytes(&mut self, length: usize) -> Vec<u8> {
         // Upstream readBuffer advances by the requested length and returns a
         // shorter slice when the buffer ends early.
-        let end = self.position + length;
+        let end = self.position.saturating_add(length);
+        let start = self.position.min(self.buffer.len());
         let available = end.min(self.buffer.len());
-        let values = self.buffer[self.position..available].to_vec();
+        let values = if start <= available {
+            self.buffer[start..available].to_vec()
+        } else {
+            Vec::new()
+        };
         self.position = end;
         values
     }
@@ -1053,12 +1179,16 @@ impl BuffaloZcl {
 
     fn read_u16(&mut self) -> u16 {
         let bytes = self.read_bytes(2);
-        u16::from_le_bytes([bytes[0], bytes[1]])
+        let low = bytes.first().copied().unwrap_or(0);
+        let high = bytes.get(1).copied().unwrap_or(0);
+        u16::from_le_bytes([low, high])
     }
 
     fn read_u32(&mut self) -> u32 {
         let bytes = self.read_bytes(4);
-        u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+        let mut raw = [0u8; 4];
+        raw[..bytes.len().min(4)].copy_from_slice(&bytes[..bytes.len().min(4)]);
+        u32::from_le_bytes(raw)
     }
 
     fn read_uint(&mut self, length: usize) -> u64 {
@@ -1301,18 +1431,24 @@ fn attribute_value(cluster: u16, attr: u16) -> Value {
 }
 
 /// Upstream `EXTENSION_FIELD_SETS_DATA_TYPE`.
-fn extension_field_sets_data_type(
+fn try_extension_field_sets_data_type(
     cluster: u16,
     index: usize,
-) -> crate::zspec::zcl::definition::enums::DataType {
+) -> Result<crate::zspec::zcl::definition::enums::DataType, FrameParseError> {
     use crate::zspec::zcl::definition::enums::DataType::{UINT16, UINT8};
     let types: &[crate::zspec::zcl::definition::enums::DataType] = match cluster {
         6 | 8 => &[UINT8],
         258 => &[UINT8, UINT8],
         768 => &[UINT16, UINT16, UINT16, UINT8, UINT8, UINT8, UINT16, UINT16],
-        other => panic!("No extension field set data types for cluster '{other}'"),
+        other => {
+            return Err(FrameParseError::Other(format!(
+                "No extension field set data types for cluster '{other}'"
+            )))
+        }
     };
-    *types.get(index).unwrap_or_else(|| {
-        panic!("No extension field set data type for cluster '{cluster}' index '{index}'")
+    types.get(index).copied().ok_or_else(|| {
+        FrameParseError::Other(format!(
+            "No extension field set data type for cluster '{cluster}' index '{index}'"
+        ))
     })
 }

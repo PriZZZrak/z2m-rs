@@ -335,3 +335,38 @@ fn unknown_cluster_specific_command_reports_unsup_command() {
     // (unknown) cluster that has no command definitions.
     assert_eq!(error, FrameParseError::Status(0x81));
 }
+
+#[test]
+fn unknown_gen_on_off_command_returns_unsupported_command_without_panic() {
+    use zigbee_apiarist::zspec::zcl::zcl_frame::{try_from_buffer, FrameParseError};
+    use zigbee_apiarist::zspec::zcl::zcl_header::Header;
+
+    // Regression for the removed-device Tuya `genOnOff` command 0xfd frames
+    // that used to be caught as `lifecycle: panic` telemetry events.
+    let raw = [0x01, 0x43, 0xfd, 0x01];
+    let header = Header::from_buffer(&raw).expect("header");
+    let error = try_from_buffer(0x0006, Some(header), &raw, &CustomClusters::empty())
+        .expect_err("unknown command must be a typed status error");
+    assert_eq!(error, FrameParseError::Status(0x81));
+}
+
+#[test]
+fn malformed_command_and_global_command_are_typed_status_errors() {
+    use zigbee_apiarist::zspec::zcl::zcl_frame::{try_from_buffer, FrameParseError};
+    use zigbee_apiarist::zspec::zcl::zcl_header::Header;
+
+    // Truncated cluster-specific payload -> upstream wraps decoder failures
+    // as ZclStatusError(INVALID_FIELD, 0x85).
+    let raw = [0x01, 0x03, 0x03];
+    let header = Header::from_buffer(&raw).expect("header");
+    let error = try_from_buffer(0x0019, Some(header), &raw, &CustomClusters::empty())
+        .expect_err("truncated payload must fail");
+    assert_eq!(error, FrameParseError::Status(0x85));
+
+    // Unknown global foundation command -> UNSUP_COMMAND (0x81).
+    let raw = [0x00, 0x01, 0xfe];
+    let header = Header::from_buffer(&raw).expect("header");
+    let error = try_from_buffer(0x0006, Some(header), &raw, &CustomClusters::empty())
+        .expect_err("unknown global command must fail");
+    assert_eq!(error, FrameParseError::Status(0x81));
+}
