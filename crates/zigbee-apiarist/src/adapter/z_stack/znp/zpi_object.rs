@@ -130,19 +130,28 @@ impl ZpiObject {
 
     /// Upstream: `ZpiObject.fromUnpiFrame(frame)`.
     pub fn from_unpi_frame(frame: &Frame) -> Self {
+        Self::try_from_unpi_frame(frame).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Fallible frame parser used by the receive path and fuzzing. Malformed
+    /// command IDs, short payloads or invalid ZDO responses return an error
+    /// instead of panicking.
+    pub fn try_from_unpi_frame(frame: &Frame) -> Result<Self, String> {
         let command =
-            definition::find_by_id(frame.subsystem, frame.commandID).unwrap_or_else(|| {
-                panic!(
+            definition::find_by_id(frame.subsystem, frame.commandID).ok_or_else(|| {
+                format!(
                     "CommandID '{}' from subsystem '{}' not found",
                     frame.commandID,
                     frame.subsystem.name()
                 )
-            });
+            })?;
 
         let mut payload = Map::new();
 
         if super::utils::is_mt_cmd_areq_zdo(command) {
-            let cluster_id = command.zdo_cluster_id.expect("zdo cluster id");
+            let cluster_id = command
+                .zdo_cluster_id
+                .ok_or_else(|| "Missing ZDO cluster id".to_string())?;
             if cluster_id == ClusterId::NETWORK_ADDRESS_RESPONSE
                 || cluster_id == ClusterId::IEEE_ADDRESS_RESPONSE
             {
@@ -154,11 +163,11 @@ impl ZpiObject {
                 }
                 payload.insert(
                     "zdo".to_string(),
-                    BuffaloZdo::read_response(false, cluster_id, &data),
+                    BuffaloZdo::try_read_response(false, cluster_id, &data)?,
                 );
             } else {
                 if frame.data.len() < 2 {
-                    panic!("Not enough bytes to read srcaddr");
+                    return Err("Not enough bytes to read srcaddr".to_string());
                 }
                 payload.insert(
                     "srcaddr".to_string(),
@@ -166,13 +175,16 @@ impl ZpiObject {
                 );
                 payload.insert(
                     "zdo".to_string(),
-                    BuffaloZdo::read_response(false, cluster_id, &frame.data[2..]),
+                    BuffaloZdo::try_read_response(false, cluster_id, &frame.data[2..])?,
                 );
             }
         } else if super::utils::is_mt_cmd_sreq_zdo(command) {
             payload.insert(
                 "status".to_string(),
-                json!(*frame.data.first().expect("Not enough bytes to read status")),
+                json!(*frame
+                    .data
+                    .first()
+                    .ok_or_else(|| "Not enough bytes to read status".to_string())?),
             );
         } else {
             let parameters = if frame.r#type == Type::SRSP && command.r#type != Type::AREQ {
@@ -180,21 +192,21 @@ impl ZpiObject {
             } else {
                 command.request
             };
-            payload = Self::read_parameters(&frame.data, parameters);
+            payload = Self::try_read_parameters(&frame.data, parameters)?;
         }
 
-        Self::from_command(
+        Ok(Self::from_command(
             frame.r#type,
             frame.subsystem,
             command,
             Value::Object(payload),
-        )
+        ))
     }
 
-    fn read_parameters(
+    fn try_read_parameters(
         buffer: &[u8],
         parameters: &[definition::MtParameter],
-    ) -> Map<String, Value> {
+    ) -> Result<Map<String, Value>, String> {
         let mut buffalo = BuffaloZnp::new(buffer.to_vec(), 0);
         let mut result = Map::new();
 
@@ -211,11 +223,11 @@ impl ZpiObject {
                 }
             }
 
-            let value = buffalo.read(parameter.parameter_type, &Value::Object(options));
+            let value = buffalo.try_read(parameter.parameter_type, &Value::Object(options))?;
             result.insert(parameter.name.to_string(), value);
         }
 
-        result
+        Ok(result)
     }
 
     /// Upstream `ZpiObject.unpiFrame` getter.

@@ -1,0 +1,60 @@
+[package]
+name = "zigbee2mqtt-rs-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+zigbee-apiarist = { path = "../crates/zigbee-apiarist" }
+z2m-rs = { path = "../crates/z2m-rs" }
+converter-artifact = { path = "../crates/converter-artifact" }
+
+[[bin]]
+name = "znp"
+path = "fuzz_targets/znp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zcl_frame"
+path = "fuzz_targets/zcl_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ota"
+path = "fuzz_targets/ota.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onboarding_zip"
+path = "fuzz_targets/onboarding_zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mqtt"
+path = "fuzz_targets/mqtt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "artifact"
+path = "fuzz_targets/artifact.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+panic = "unwind"

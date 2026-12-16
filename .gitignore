@@ -40,3 +40,8 @@ L101Ze_z2m.js
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Fuzzing (dev/nightly only; never packaged)
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/coverage/

@@ -27,14 +27,14 @@ impl BuffaloZnpOptions {
 }
 
 /// Upstream `Network` entry returned by `readListNetwork`.
-fn network_entry(buffalo: &mut Buffalo) -> Value {
-    let neightbor_pan_id = buffalo.read_uint16();
-    let logical_channel = buffalo.read_uint8();
-    let value1 = buffalo.read_uint8() as u8;
-    let value2 = buffalo.read_uint8() as u8;
-    let permit_join = buffalo.read_uint8();
+fn network_entry(buffalo: &mut Buffalo) -> Result<Value, String> {
+    let neightbor_pan_id = buffalo.try_read_uint16()?;
+    let logical_channel = buffalo.try_read_uint8()?;
+    let value1 = buffalo.try_read_uint8()? as u8;
+    let value2 = buffalo.try_read_uint8()? as u8;
+    let permit_join = buffalo.try_read_uint8()?;
 
-    json!({
+    Ok(json!({
         "neightborPanId": neightbor_pan_id,
         "logicalChannel": logical_channel,
         "stackProfile": value1 & 0x0f,
@@ -42,7 +42,7 @@ fn network_entry(buffalo: &mut Buffalo) -> Value {
         "beaconOrder": value2 & 0x0f,
         "superFrameOrder": (value2 & 0xf0) >> 4,
         "permitJoin": permit_join,
-    })
+    }))
 }
 
 /// Upstream `BuffaloZnp`.
@@ -71,18 +71,30 @@ impl BuffaloZnp {
 
     /// Upstream `read(type, options)`.
     pub fn read(&mut self, parameter_type: u32, options: &Value) -> Value {
+        self.try_read(parameter_type, options)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Fallible read used for untrusted adapter payloads.
+    pub fn try_read(&mut self, parameter_type: u32, options: &Value) -> Result<Value, String> {
         let options = BuffaloZnpOptions::from_value(options);
-        match parameter_type {
-            value if value == ParameterType::UINT8 as u32 => json!(self.buffalo.read_uint8()),
-            value if value == ParameterType::UINT16 as u32 => json!(self.buffalo.read_uint16()),
-            value if value == ParameterType::UINT32 as u32 => json!(self.buffalo.read_uint32()),
+        Ok(match parameter_type {
+            value if value == ParameterType::UINT8 as u32 => {
+                json!(self.buffalo.try_read_uint8()?)
+            }
+            value if value == ParameterType::UINT16 as u32 => {
+                json!(self.buffalo.try_read_uint16()?)
+            }
+            value if value == ParameterType::UINT32 as u32 => {
+                json!(self.buffalo.try_read_uint32()?)
+            }
             value if value == ParameterType::IEEEADDR as u32 => {
-                json!(self.buffalo.read_ieee_addr())
+                json!(self.buffalo.try_read_ieee_addr()?)
             }
             value if value == ParameterType::BUFFER as u32 => {
-                let length = options.length.unwrap_or_else(|| {
-                    panic!("Cannot read BUFFER without length option specified")
-                });
+                let length = options.length.ok_or_else(|| {
+                    "Cannot read BUFFER without length option specified".to_string()
+                })?;
                 json!(self.buffalo.read_buffer(length))
             }
             value if value == ParameterType::BUFFER8 as u32 => {
@@ -104,29 +116,32 @@ impl BuffaloZnp {
                 json!(self.buffalo.read_buffer(100))
             }
             value if value == ParameterType::LIST_UINT8 as u32 => {
-                let length = options.length.unwrap_or_else(|| {
-                    panic!("Cannot read LIST_UINT8 without length option specified")
-                });
-                json!(self.buffalo.read_list_uint8(length))
+                let length = options.length.ok_or_else(|| {
+                    "Cannot read LIST_UINT8 without length option specified".to_string()
+                })?;
+                json!(self.buffalo.try_read_list_uint8(length)?)
             }
             value if value == ParameterType::LIST_UINT16 as u32 => {
-                let length = options.length.unwrap_or_else(|| {
-                    panic!("Cannot read LIST_UINT16 without length option specified")
-                });
-                json!(self.buffalo.read_list_uint16(length))
+                let length = options.length.ok_or_else(|| {
+                    "Cannot read LIST_UINT16 without length option specified".to_string()
+                })?;
+                json!(self.buffalo.try_read_list_uint16(length)?)
             }
             value if value == ParameterType::LIST_NETWORK as u32 => {
-                let length = options.length.unwrap_or_else(|| {
-                    panic!("Cannot read LIST_NETWORK without length option specified")
-                });
-                let entries = (0..length)
-                    .map(|_| network_entry(&mut self.buffalo))
-                    .collect::<Vec<_>>();
+                let length = options.length.ok_or_else(|| {
+                    "Cannot read LIST_NETWORK without length option specified".to_string()
+                })?;
+                let mut entries = Vec::with_capacity(length.min(self.buffalo.buffer.len()));
+                for _ in 0..length {
+                    entries.push(network_entry(&mut self.buffalo)?);
+                }
                 Value::Array(entries)
             }
-            value if value == ParameterType::INT8 as u32 => json!(self.buffalo.read_int8()),
-            _ => panic!("Read for '{parameter_type}' not available"),
-        }
+            value if value == ParameterType::INT8 as u32 => {
+                json!(self.buffalo.try_read_int8()?)
+            }
+            _ => return Err(format!("Read for '{parameter_type}' not available")),
+        })
     }
 
     /// Upstream `write(type, value, options)`.

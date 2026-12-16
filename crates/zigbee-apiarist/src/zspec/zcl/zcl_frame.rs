@@ -546,7 +546,8 @@ fn f32_to_half(value: f32) -> u16 {
     let mut exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
     let mut mantissa = (bits >> 13) & 0x3ff;
     if exponent <= 0 {
-        mantissa = (mantissa | 0x400) >> (1 - exponent);
+        let shift = (1 - exponent).clamp(0, 31) as u32;
+        mantissa = (mantissa | 0x400) >> shift;
         exponent = 0;
     } else if exponent >= 31 {
         exponent = 31;
@@ -785,7 +786,12 @@ fn encode_payload(command: &str, payload: &Value, buffer: &mut Vec<u8>) {
                     push_u16(buffer, u16_value(&item["attrId"]));
                 }
             } else {
-                buffer.push(u8_value(&items[0]["status"]));
+                buffer.push(
+                    items
+                        .first()
+                        .map(|item| u8_value(&item["status"]))
+                        .unwrap_or(0),
+                );
             }
         }
         "writeStructuredRsp" => {
@@ -800,7 +806,12 @@ fn encode_payload(command: &str, payload: &Value, buffer: &mut Vec<u8>) {
                     push_selector(buffer, &item["selector"]);
                 }
             } else {
-                buffer.push(u8_value(&items[0]["status"]));
+                buffer.push(
+                    items
+                        .first()
+                        .map(|item| u8_value(&item["status"]))
+                        .unwrap_or(0),
+                );
             }
         }
         "configReport" => {
@@ -837,7 +848,12 @@ fn encode_payload(command: &str, payload: &Value, buffer: &mut Vec<u8>) {
                     push_u16(buffer, u16_value(&item["attrId"]));
                 }
             } else {
-                buffer.push(u8_value(&items[0]["status"]));
+                buffer.push(
+                    items
+                        .first()
+                        .map(|item| u8_value(&item["status"]))
+                        .unwrap_or(0),
+                );
             }
         }
         "readReportConfig" => {

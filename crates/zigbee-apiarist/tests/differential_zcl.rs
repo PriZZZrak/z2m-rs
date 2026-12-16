@@ -370,3 +370,18 @@ fn malformed_command_and_global_command_are_typed_status_errors() {
         .expect_err("unknown global command must fail");
     assert_eq!(error, FrameParseError::Status(0x81));
 }
+
+#[test]
+fn empty_write_rsp_roundtrips_without_panicking() {
+    use zigbee_apiarist::zspec::zcl::zcl_frame::try_from_buffer;
+    use zigbee_apiarist::zspec::zcl::zcl_header::Header;
+
+    // Regression from fuzz target zcl_frame: an empty global writeRsp body
+    // decoded as [] must encode back as a single SUCCESS status byte.
+    let raw = [0x00, 0x00, 0x04];
+    let header = Header::from_buffer(&raw).expect("header");
+    let frame = try_from_buffer(0x0019, Some(header), &raw, &CustomClusters::empty())
+        .expect("empty writeRsp");
+    assert_eq!(frame.payload, serde_json::json!([]));
+    assert_eq!(frame.to_buffer(), vec![0x00, 0x00, 0x04, 0x00]);
+}

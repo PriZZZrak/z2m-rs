@@ -5,7 +5,6 @@
 // removed) and receives raw chunks from `AdapterTransport`. Function names below
 // intentionally mirror `znp.ts` so upstream diffs can be applied line by line.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,6 +31,45 @@ const LONG_TIMEOUT: u64 = 40_000;
 
 /// Upstream `NS`.
 const NS: &str = "zh:zstack:znp";
+
+/// One complete framed UNPI message returned by [`next_unpi_frame`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NextUnpiFrame {
+    pub bytes: Vec<u8>,
+    pub data_length: u8,
+    pub fcs_position: usize,
+}
+
+/// Upstream resynchronization prefix: when the buffer does not start with SOF,
+/// drop bytes up to the next SOF if one exists.
+pub fn skip_to_sof(input: &mut Vec<u8>) {
+    if !input.is_empty() && input[0] != SOF {
+        if let Some(start) = input.iter().position(|byte| *byte == SOF) {
+            input.drain(..start);
+        }
+    }
+}
+
+/// Upstream framing loop step: return the next complete UNPI frame when the
+/// buffer starts with SOF and contains the full declared length.
+pub fn next_unpi_frame(input: &mut Vec<u8>) -> Option<NextUnpiFrame> {
+    if input.len() < MIN_MESSAGE_LENGTH || input[0] != SOF {
+        return None;
+    }
+    let data_length = input[POSITION_DATA_LENGTH];
+    let fcs_position = DATA_START + data_length as usize;
+    let frame_length = fcs_position + 1;
+    if input.len() < frame_length {
+        return None;
+    }
+    let bytes = input[..frame_length].to_vec();
+    input.drain(..frame_length);
+    Some(NextUnpiFrame {
+        bytes,
+        data_length,
+        fcs_position,
+    })
+}
 
 /// Upstream `WaitressMatcher`.
 #[derive(Debug, Clone)]
@@ -112,42 +150,19 @@ impl Znp {
         event_tx: &tokio::sync::broadcast::Sender<ZpiObject>,
     ) {
         input.extend_from_slice(chunk);
-
-        if !input.is_empty() && input[0] != SOF {
-            // Buffer doesn't start with SOF, skip till SOF.
-            if let Some(start) = input.iter().position(|byte| *byte == SOF) {
-                input.drain(..start);
-            }
-        }
-
-        while input.len() >= MIN_MESSAGE_LENGTH && input[0] == SOF {
-            let data_length = input[POSITION_DATA_LENGTH] as usize;
-            let fcs_position = DATA_START + data_length;
-            let frame_length = fcs_position + 1;
-
-            if input.len() < frame_length {
-                return;
-            }
-
+        skip_to_sof(input);
+        while let Some(frame) = next_unpi_frame(input) {
             Self::on_frame(
-                &input[..frame_length],
-                data_length as u8,
-                fcs_position,
+                &frame.bytes,
+                frame.data_length,
+                frame.fcs_position,
                 waitress,
                 received,
                 received_enabled,
                 event_tx,
             )
             .await;
-
-            input.drain(..frame_length);
-
-            if !input.is_empty() && input[0] != SOF {
-                // Buffer doesn't start with SOF, skip till SOF.
-                if let Some(start) = input.iter().position(|byte| *byte == SOF) {
-                    input.drain(..start);
-                }
-            }
+            skip_to_sof(input);
         }
     }
 
@@ -166,7 +181,7 @@ impl Znp {
             return;
         };
 
-        match catch_unwind(AssertUnwindSafe(|| ZpiObject::from_unpi_frame(&frame))) {
+        match ZpiObject::try_from_unpi_frame(&frame) {
             Ok(object) => {
                 if object.subsystem == Subsystem::ZDO {
                     logger().debug(&format!("<-- {}", object.to_string_without_payload()), NS);
@@ -187,12 +202,7 @@ impl Znp {
                     let _ = event_tx.send(object);
                 }
             }
-            Err(payload) => {
-                let message = payload
-                    .downcast_ref::<&str>()
-                    .map(|value| value.to_string())
-                    .or_else(|| payload.downcast_ref::<String>().cloned())
-                    .unwrap_or_else(|| "unknown panic".to_string());
+            Err(message) => {
                 logger().error(&format!("Error while parsing to ZpiObject: {message}"), NS);
             }
         }

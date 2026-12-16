@@ -498,6 +498,12 @@ impl DatabaseRecord {
 pub fn read_database(path: &Path) -> crate::Result<Vec<DatabaseRecord>> {
     let text = std::fs::read_to_string(path)
         .map_err(|error| crate::ArtifactError(format!("database {}: {error}", path.display())))?;
+    parse_database(&text)
+}
+
+/// Parse the legacy Node.js database NDJSON text. Public so corrupt cache text
+/// can be fuzzed without filesystem setup.
+pub fn parse_database(text: &str) -> crate::Result<Vec<DatabaseRecord>> {
     let mut records = Vec::new();
     for (line, raw) in text.lines().enumerate() {
         let raw = raw.trim();

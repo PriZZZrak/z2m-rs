@@ -10,6 +10,8 @@ use crate::zspec::zdo::utils;
 pub struct BuffaloZdo {
     pub position: usize,
     pub buffer: Vec<u8>,
+    fallible: bool,
+    error: Option<String>,
 }
 
 impl BuffaloZdo {
@@ -17,7 +19,51 @@ impl BuffaloZdo {
         Self {
             position: 0,
             buffer,
+            fallible: false,
+            error: None,
         }
+    }
+
+    fn new_mode(buffer: Vec<u8>, fallible: bool) -> Self {
+        Self {
+            position: 0,
+            buffer,
+            fallible,
+            error: None,
+        }
+    }
+
+    fn fail(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        if self.fallible {
+            if self.error.is_none() {
+                self.error = Some(message);
+            }
+        } else {
+            panic!("{message}");
+        }
+    }
+
+    fn finish(&self, value: Value) -> Result<Value, String> {
+        match &self.error {
+            Some(error) => Err(error.clone()),
+            None => Ok(value),
+        }
+    }
+
+    fn require(&mut self, length: usize) -> bool {
+        if self.error.is_some() {
+            return false;
+        }
+        let Some(end) = self.position.checked_add(length) else {
+            self.fail("Not enough bytes to read");
+            return false;
+        };
+        if end > self.buffer.len() {
+            self.fail("Not enough bytes to read");
+            return false;
+        }
+        true
     }
 
     pub fn get_position(&self) -> usize {
@@ -37,16 +83,22 @@ impl BuffaloZdo {
     }
 
     pub fn is_more_by(&self, count: usize) -> bool {
-        self.position + count <= self.buffer.len()
+        self.position.saturating_add(count) <= self.buffer.len()
     }
 
     fn read_u8(&mut self) -> u8 {
+        if !self.require(1) {
+            return 0;
+        }
         let value = self.buffer[self.position];
         self.position += 1;
         value
     }
 
     fn read_u16(&mut self) -> u16 {
+        if !self.require(2) {
+            return 0;
+        }
         let value =
             u16::from_le_bytes([self.buffer[self.position], self.buffer[self.position + 1]]);
         self.position += 2;
@@ -54,6 +106,9 @@ impl BuffaloZdo {
     }
 
     fn read_u32(&mut self) -> u32 {
+        if !self.require(4) {
+            return 0;
+        }
         let bytes = [
             self.buffer[self.position],
             self.buffer[self.position + 1],
@@ -78,10 +133,10 @@ impl BuffaloZdo {
     }
 
     fn read_buffer(&mut self, length: usize) -> Vec<u8> {
-        let end = self.position + length;
-        if end > self.buffer.len() {
-            panic!("Not enough bytes to read");
+        if !self.require(length) {
+            return Vec::new();
         }
+        let end = self.position + length;
         let values = self.buffer[self.position..end].to_vec();
         self.position = end;
         values
@@ -94,7 +149,8 @@ impl BuffaloZdo {
             let length_minus_one = self.read_u8();
             let length = usize::from(length_minus_one) + 1;
             if !self.is_more_by(length) {
-                panic!("Not enough bytes to read TLV");
+                self.fail("Not enough bytes to read TLV");
+                return tlvs;
             }
             let payload = self.read_buffer(length);
             if tag == 0xff {
@@ -105,7 +161,8 @@ impl BuffaloZdo {
                 .any(|existing: &Value| existing["tagId"] == json!(tag))
                 && tag != GlobalTLV::MANUFACTURER_SPECIFIC
             {
-                panic!("Duplicate TLV tag");
+                self.fail("Duplicate TLV tag");
+                return tlvs;
             }
             if tag == GlobalTLV::BEACON_APPENDIX_ENCAPSULATION
                 && payload.first().is_some_and(|first| {
@@ -113,12 +170,14 @@ impl BuffaloZdo {
                         || *first == GlobalTLV::BEACON_APPENDIX_ENCAPSULATION
                 })
             {
-                panic!("Encapsulated TLV inside encapsulated TLV");
+                self.fail("Encapsulated TLV inside encapsulated TLV");
+                return tlvs;
             }
             let tlv = match tag {
                 GlobalTLV::MANUFACTURER_SPECIFIC => {
                     if payload.len() < 2 {
-                        panic!("Malformed manufacturer TLV");
+                        self.fail("Malformed manufacturer TLV");
+                        return tlvs;
                     }
                     json!({
                         "zigbeeManufacturerId": u16::from_le_bytes([payload[0], payload[1]]),
@@ -126,7 +185,7 @@ impl BuffaloZdo {
                     })
                 }
                 GlobalTLV::FRAGMENTATION_PARAMETERS => {
-                    let mut reader = BuffaloZdo::new(payload.clone());
+                    let mut reader = BuffaloZdo::new_mode(payload.clone(), self.fallible);
                     let mut value = json!({
                         "nwkAddress": reader.read_u16(),
                     });
@@ -136,6 +195,10 @@ impl BuffaloZdo {
                     if reader.is_more_by(2) {
                         value["maxIncomingTransferUnit"] = json!(reader.read_u16());
                     }
+                    if let Some(error) = reader.error.take() {
+                        self.fail(error);
+                        return tlvs;
+                    }
                     value
                 }
                 _ => {
@@ -144,7 +207,8 @@ impl BuffaloZdo {
                         .any(|existing: &Value| existing["tagId"] == json!(tag))
                     {
                         if tag != GlobalTLV::MANUFACTURER_SPECIFIC {
-                            panic!("Duplicate TLV tag");
+                            self.fail("Duplicate TLV tag");
+                            return tlvs;
                         }
                     }
                     json!({ "raw": payload })
@@ -233,7 +297,18 @@ impl BuffaloZdo {
     }
 
     pub fn read_response(has_zdo_message_overhead: bool, cluster_id: u16, buffer: &[u8]) -> Value {
-        read_response_internal(has_zdo_message_overhead, cluster_id, buffer)
+        read_response_internal(has_zdo_message_overhead, cluster_id, buffer, false)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Fallible response decoder used for untrusted adapter frames. Malformed
+    /// or unsupported responses return an error instead of panicking.
+    pub fn try_read_response(
+        has_zdo_message_overhead: bool,
+        cluster_id: u16,
+        buffer: &[u8],
+    ) -> Result<Value, String> {
+        read_response_internal(has_zdo_message_overhead, cluster_id, buffer, true)
     }
 
     pub fn build_request_be(
@@ -249,7 +324,16 @@ impl BuffaloZdo {
         cluster_id: u16,
         buffer: &[u8],
     ) -> Value {
-        read_response_internal(has_zdo_message_overhead, cluster_id, buffer)
+        read_response_internal(has_zdo_message_overhead, cluster_id, buffer, false)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_read_response_be(
+        has_zdo_message_overhead: bool,
+        cluster_id: u16,
+        buffer: &[u8],
+    ) -> Result<Value, String> {
+        read_response_internal(has_zdo_message_overhead, cluster_id, buffer, true)
     }
 
     // Upstream exposes one reader per response type; the port implements the
@@ -620,13 +704,20 @@ fn is_supported_response(cluster_id: u16) -> bool {
     )
 }
 
-fn read_response_internal(overhead: bool, cluster_id: u16, buffer: &[u8]) -> Value {
+fn read_response_internal(
+    overhead: bool,
+    cluster_id: u16,
+    buffer: &[u8],
+    fallible: bool,
+) -> Result<Value, String> {
     // Upstream switches on the cluster first and throws for anything unknown,
     // before any status parsing.
     if !is_supported_response(cluster_id) {
-        panic!("Unsupported response reading for cluster ID '{cluster_id}'.");
+        return Err(format!(
+            "Unsupported response reading for cluster ID '{cluster_id}'."
+        ));
     }
-    let mut reader = BuffaloZdo::new(buffer.to_vec());
+    let mut reader = BuffaloZdo::new_mode(buffer.to_vec(), fallible);
     if overhead {
         reader.read_u8();
     }
@@ -634,21 +725,21 @@ fn read_response_internal(overhead: bool, cluster_id: u16, buffer: &[u8]) -> Val
         let nwk = reader.read_u16();
         let eui = reader.read_eui64();
         let capabilities = reader.read_u8();
-        return json!([
+        return reader.finish(json!([
             0,
             {
                 "nwkAddress": nwk,
                 "eui64": eui,
                 "capabilities": capabilities_to_value(capabilities),
             }
-        ]);
+        ]));
     }
     let status = reader.read_u8();
     // Every upstream response reader only consumes the payload when the status
     // is `SUCCESS`; otherwise it returns `[status, undefined]`. This also keeps
     // short error responses from reading past the buffer.
     if status != 0 {
-        return json!([status, Value::Null]);
+        return reader.finish(json!([status, Value::Null]));
     }
     let value = match cluster_id {
         ClusterId::ACTIVE_ENDPOINTS_RESPONSE | ClusterId::MATCH_DESCRIPTORS_RESPONSE => {
@@ -925,9 +1016,9 @@ fn read_response_internal(overhead: bool, cluster_id: u16, buffer: &[u8]) -> Val
         ClusterId::SYSTEM_SERVER_DISCOVERY_RESPONSE => {
             json!({"serverMask": server_mask_to_value(reader.read_u16())})
         }
-        _ => panic!("Unknown cluster id {cluster_id:#06x}"),
+        _ => return Err(format!("Unknown cluster id {cluster_id:#06x}")),
     };
-    json!([status, value])
+    reader.finish(json!([status, value]))
 }
 
 fn read_typed_tlvs(reader: &mut BuffaloZdo, cluster_id: u16) -> Vec<Value> {
@@ -936,8 +1027,12 @@ fn read_typed_tlvs(reader: &mut BuffaloZdo, cluster_id: u16) -> Vec<Value> {
         let tag = reader.read_u8();
         let length_minus_one = reader.read_u8();
         let length = usize::from(length_minus_one) + 1;
+        if !reader.is_more_by(length) {
+            reader.fail("Not enough bytes to read TLV");
+            break;
+        }
         let payload = reader.read_buffer(length);
-        let mut sub = BuffaloZdo::new(payload.clone());
+        let mut sub = BuffaloZdo::new_mode(payload.clone(), reader.fallible);
         let tlv = match cluster_id {
             ClusterId::CHALLENGE_RESPONSE if tag == 0 => json!({
                 "responderEui64": sub.read_eui64(),
@@ -970,6 +1065,10 @@ fn read_typed_tlvs(reader: &mut BuffaloZdo, cluster_id: u16) -> Vec<Value> {
             }),
             _ => json!({"raw": payload}),
         };
+        if let Some(error) = sub.error.take() {
+            reader.fail(error);
+            break;
+        }
         tlvs.push(json!({"tagId": tag, "length": length, "tlv": tlv}));
     }
     tlvs
@@ -981,9 +1080,13 @@ fn read_beacon_survey_tlvs(reader: &mut BuffaloZdo) -> Vec<Value> {
         let tag = reader.read_u8();
         let length_minus_one = reader.read_u8();
         let length = usize::from(length_minus_one) + 1;
+        if !reader.is_more_by(length) {
+            reader.fail("Not enough bytes to read TLV");
+            break;
+        }
         let payload = reader.read_buffer(length);
         let raw = payload.clone();
-        let mut sub = BuffaloZdo::new(payload);
+        let mut sub = BuffaloZdo::new_mode(payload, reader.fallible);
         let tlv = match tag {
             0x01 => json!({
                 "totalBeaconsReceived": sub.read_u8(),
@@ -1007,6 +1110,10 @@ fn read_beacon_survey_tlvs(reader: &mut BuffaloZdo) -> Vec<Value> {
             }
             _ => json!({"raw": raw}),
         };
+        if let Some(error) = sub.error.take() {
+            reader.fail(error);
+            break;
+        }
         tlvs.push(json!({"tagId": tag, "length": length, "tlv": tlv}));
     }
     tlvs
@@ -1018,9 +1125,13 @@ fn read_set_configuration_tlvs(reader: &mut BuffaloZdo) -> Vec<Value> {
         let tag = reader.read_u8();
         let length_minus_one = reader.read_u8();
         let length = usize::from(length_minus_one) + 1;
+        if !reader.is_more_by(length) {
+            reader.fail("Not enough bytes to read TLV");
+            break;
+        }
         let payload = reader.read_buffer(length);
         let raw = payload.clone();
-        let mut sub = BuffaloZdo::new(payload);
+        let mut sub = BuffaloZdo::new_mode(payload, reader.fallible);
         let tlv = if tag == 0x00 {
             let count = sub.read_u8();
             let entries = (0..count)
@@ -1035,6 +1146,10 @@ fn read_set_configuration_tlvs(reader: &mut BuffaloZdo) -> Vec<Value> {
         } else {
             json!({"raw": raw})
         };
+        if let Some(error) = sub.error.take() {
+            reader.fail(error);
+            break;
+        }
         tlvs.push(json!({"tagId": tag, "length": length, "tlv": tlv}));
     }
     tlvs

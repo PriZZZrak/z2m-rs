@@ -177,3 +177,30 @@ fn zcl_random_buffers_are_rejected_or_round_trip() {
         }
     }
 }
+
+#[test]
+fn znp_and_zdo_fallible_parsers_reject_malformed_input_without_panicking() {
+    use zigbee_apiarist::adapter::z_stack::unpi::constants::{Subsystem, Type};
+    use zigbee_apiarist::adapter::z_stack::unpi::frame::Frame;
+    use zigbee_apiarist::adapter::z_stack::znp::definition;
+    use zigbee_apiarist::adapter::z_stack::znp::zpi_object::ZpiObject;
+    use zigbee_apiarist::zspec::zdo::buffalo_zdo::BuffaloZdo;
+    use zigbee_apiarist::zspec::zdo::definition::clusters::ClusterId;
+
+    // Unknown command ID and malformed ZDO payloads return Err instead of
+    // panicking through the receive loop.
+    let unknown = Frame::new(Type::AREQ, Subsystem::AF, 0xff, vec![], 0, 0);
+    assert!(ZpiObject::try_from_unpi_frame(&unknown).is_err());
+
+    let zdo_command = definition::for_subsystem(Subsystem::ZDO)
+        .iter()
+        .find(|command| zigbee_apiarist::adapter::z_stack::znp::utils::is_mt_cmd_areq_zdo(command))
+        .expect("ZDO AREQ command");
+    let short_zdo = Frame::new(Type::AREQ, Subsystem::ZDO, zdo_command.id, vec![], 0, 0);
+    assert!(ZpiObject::try_from_unpi_frame(&short_zdo).is_err());
+
+    assert!(
+        BuffaloZdo::try_read_response(false, ClusterId::NODE_DESCRIPTOR_RESPONSE, &[0]).is_err()
+    );
+    assert!(BuffaloZdo::try_read_response(false, 0xffff, &[0]).is_err());
+}

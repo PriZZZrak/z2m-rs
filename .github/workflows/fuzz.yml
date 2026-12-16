@@ -1,0 +1,71 @@
+name: fuzz
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      max_total_time:
+        description: "Seconds per target for a manual bounded run"
+        required: false
+        default: "60"
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke:
+    name: build targets and bounded run
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@nightly
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            fuzz -> target
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Build all fuzz targets
+        run: |
+          set -euo pipefail
+          for target in znp zcl_frame ota onboarding_zip mqtt artifact; do
+            cargo +nightly fuzz build "$target"
+          done
+
+      - name: Bounded seeded runs
+        env:
+          MAX_TOTAL_TIME: ${{ github.event_name == 'schedule' && '300' || inputs.max_total_time || '30' }}
+        run: |
+          set -euo pipefail
+          # PR/push runs short smoke checks; scheduled runs are longer.
+          # OTA and ZNP are the highest-risk parsers and get the most time.
+          for spec in znp:2 ota:2 zcl_frame:1 onboarding_zip:1 mqtt:1 artifact:1; do
+            target=${spec%%:*}
+            multiplier=${spec##*:}
+            seconds=$((MAX_TOTAL_TIME * multiplier))
+            echo "== fuzz $target for ${seconds}s =="
+            cargo +nightly fuzz run "$target" "fuzz/corpus/$target" -- \
+              -max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 -print_final_stats=1
+          done
+
+      - name: Upload corpus and crash artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ github.run_id }}
+          path: |
+            fuzz/artifacts
+            fuzz/corpus
+          if-no-files-found: ignore
+          retention-days: 14

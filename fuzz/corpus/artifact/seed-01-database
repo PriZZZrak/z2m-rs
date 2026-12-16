@@ -1,0 +1,1 @@
+{"type":"EndDevice","ieeeAddr":"0x00124b0000000001","modelId":"X","endpoints":{"1":{"epId":1,"profId":260,"devId":256,"inClusterList":[6],"outClusterList":[8]}}}

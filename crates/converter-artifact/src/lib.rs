@@ -26,7 +26,8 @@ pub use cache::{
 };
 pub use json::from_json;
 pub use lazy::{
-    DatabaseRecord, DeviceModule, LazyConfig, LazyLoader, StartupReport, read_database,
+    DatabaseRecord, DeviceModule, LazyConfig, LazyLoader, StartupReport, parse_database,
+    read_database,
 };
 pub use manifest::{Manifest, ManifestError, ModuleRecord, SharedFile};
 

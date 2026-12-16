@@ -64,10 +64,27 @@ pub fn get_zip_entry_target_path(entry_name: &str, base_path: &Path) -> Result<P
     Ok(target)
 }
 
+/// Caps for operator-supplied onboarding archives. Configuration/database
+/// backups are small; these bounds keep a malicious or corrupt ZIP from
+/// exhausting router memory during extraction.
+const MAX_ZIP_ENTRIES: usize = 256;
+const MAX_ZIP_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES: u64 = 32 * 1024 * 1024;
+
 /// Upstream `extractZipDataToDataPath(zipContent)` (`onboarding.ts:36-58`).
+///
+/// Adds bounded entry count and uncompressed-size limits on top of upstream's
+/// path traversal guards.
 pub fn extract_zip_data_to_data_path(zip_content: &[u8], base_path: &Path) -> Result<(), String> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_content))
         .map_err(|error| error.to_string())?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!(
+            "ZIP archive has too many entries ({} > {MAX_ZIP_ENTRIES})",
+            archive.len()
+        ));
+    }
+    let mut total_bytes = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
         let name = entry.name().map_err(|error| error.to_string())?.to_string();
@@ -79,10 +96,19 @@ pub fn extract_zip_data_to_data_path(zip_content: &[u8], base_path: &Path) -> Re
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
+        let remaining = MAX_ZIP_TOTAL_BYTES.saturating_sub(total_bytes);
+        let limit = MAX_ZIP_ENTRY_BYTES.min(remaining);
         let mut contents = Vec::new();
-        entry
+        (&mut entry)
+            .take(limit.saturating_add(1))
             .read_to_end(&mut contents)
             .map_err(|error| error.to_string())?;
+        if contents.len() as u64 > limit {
+            return Err(format!(
+                "ZIP entry '{name}' exceeds the extraction size limit"
+            ));
+        }
+        total_bytes += contents.len() as u64;
         std::fs::write(&target, contents).map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -603,6 +629,54 @@ mod tests {
         extract_zip_data_to_data_path(&buffer.into_inner(), &dir).unwrap();
         let contents = std::fs::read_to_string(dir.join("configuration.yaml")).unwrap();
         assert_eq!(contents, "homeassistant: {enabled: true}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_zip_above_entry_limit() {
+        let dir = temp_dir("zip-entry-limit");
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut buffer);
+            for index in 0..=MAX_ZIP_ENTRIES {
+                writer
+                    .start_file(
+                        format!("f{index}"),
+                        zip::write::SimpleFileOptions::default(),
+                    )
+                    .unwrap();
+                writer.write_all(b"x").unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        let error = extract_zip_data_to_data_path(&buffer.into_inner(), &dir)
+            .expect_err("entry cap must reject archive");
+        assert!(error.contains("too many entries"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_zip_entry_above_size_limit() {
+        let dir = temp_dir("zip-size-limit");
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut buffer);
+            writer
+                .start_file(
+                    "bomb.bin",
+                    zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated),
+                )
+                .unwrap();
+            writer
+                .write_all(&vec![0u8; (MAX_ZIP_ENTRY_BYTES + 1) as usize])
+                .unwrap();
+            writer.finish().unwrap();
+        }
+        let error = extract_zip_data_to_data_path(&buffer.into_inner(), &dir)
+            .expect_err("size cap must reject zip bomb");
+        assert!(error.contains("size limit"), "{error}");
+        assert!(!dir.join("bomb.bin").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

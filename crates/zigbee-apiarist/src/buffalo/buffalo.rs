@@ -42,18 +42,26 @@ impl Buffalo {
     /// Upstream `readUInt8`/`readUInt32LE`/`readBigUInt64LE` range checks
     /// (`buffalo.ts`, Node Buffer): reading past the end throws with the Node
     /// message instead of returning a truncated value.
-    fn read_exact(&mut self, length: usize) -> Vec<u8> {
+    fn try_read_exact(&mut self, length: usize) -> Result<Vec<u8>, String> {
         let len = self.buffer.len();
-        if self.position + length > len {
+        let Some(end) = self.position.checked_add(length) else {
+            return Err("The value of \"offset\" is out of range.".to_string());
+        };
+        if end > len {
             let max = len as isize - length as isize;
-            panic!(
+            return Err(format!(
                 "The value of \"offset\" is out of range. It must be >= 0 and <= {max}. Received {}",
                 self.position
-            );
+            ));
         }
-        let values = self.buffer[self.position..self.position + length].to_vec();
-        self.position += length;
-        values
+        let values = self.buffer[self.position..end].to_vec();
+        self.position = end;
+        Ok(values)
+    }
+
+    fn read_exact(&mut self, length: usize) -> Vec<u8> {
+        self.try_read_exact(length)
+            .unwrap_or_else(|error| panic!("{error}"))
     }
 
     /// Upstream `readBuffer(length)`: the returned value is clamped by the
@@ -70,13 +78,18 @@ impl Buffalo {
         self.write_slice(&bytes[..length]);
     }
 
-    fn read_unsigned(&mut self, length: usize) -> u64 {
-        let bytes = self.read_exact(length);
+    fn try_read_unsigned(&mut self, length: usize) -> Result<u64, String> {
+        let bytes = self.try_read_exact(length)?;
         let mut value = 0u64;
         for (index, byte) in bytes.iter().enumerate() {
             value |= u64::from(*byte) << (index * 8);
         }
-        value
+        Ok(value)
+    }
+
+    fn read_unsigned(&mut self, length: usize) -> u64 {
+        self.try_read_unsigned(length)
+            .unwrap_or_else(|error| panic!("{error}"))
     }
 
     fn read_signed(&mut self, length: usize) -> i64 {
@@ -96,11 +109,17 @@ impl Buffalo {
     pub fn read_uint8(&mut self) -> u64 {
         self.read_unsigned(1)
     }
+    pub fn try_read_uint8(&mut self) -> Result<u64, String> {
+        self.try_read_unsigned(1)
+    }
     pub fn write_uint16(&mut self, value: u64) {
         self.write_unsigned(value, 2);
     }
     pub fn read_uint16(&mut self) -> u64 {
         self.read_unsigned(2)
+    }
+    pub fn try_read_uint16(&mut self) -> Result<u64, String> {
+        self.try_read_unsigned(2)
     }
     pub fn write_uint24(&mut self, value: u64) {
         self.write_unsigned(value, 3);
@@ -113,6 +132,9 @@ impl Buffalo {
     }
     pub fn read_uint32(&mut self) -> u64 {
         self.read_unsigned(4)
+    }
+    pub fn try_read_uint32(&mut self) -> Result<u64, String> {
+        self.try_read_unsigned(4)
     }
     pub fn write_uint40(&mut self, value: u64) {
         self.write_unsigned(value, 5);
@@ -144,6 +166,14 @@ impl Buffalo {
     }
     pub fn read_int8(&mut self) -> i64 {
         self.read_signed(1)
+    }
+    pub fn try_read_int8(&mut self) -> Result<i64, String> {
+        let value = self.try_read_unsigned(1)? as i128;
+        if value & 0x80 != 0 {
+            Ok((value - 0x100) as i64)
+        } else {
+            Ok(value as i64)
+        }
     }
     pub fn write_int16(&mut self, value: i64) {
         self.write_unsigned(value as u64, 2);
@@ -219,13 +249,18 @@ impl Buffalo {
     }
 
     pub fn read_ieee_addr(&mut self) -> String {
-        let bytes = self.read_exact(8);
+        self.try_read_ieee_addr()
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_read_ieee_addr(&mut self) -> Result<String, String> {
+        let bytes = self.try_read_exact(8)?;
         let hex = bytes
             .iter()
             .rev()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
-        format!("0x{hex}")
+        Ok(format!("0x{hex}"))
     }
 
     /// Upstream `writeBuffer(values, length)`.
@@ -256,7 +291,15 @@ impl Buffalo {
         }
     }
     pub fn read_list_uint8(&mut self, length: usize) -> Vec<i64> {
-        (0..length).map(|_| self.read_uint8() as i64).collect()
+        self.try_read_list_uint8(length)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+    pub fn try_read_list_uint8(&mut self, length: usize) -> Result<Vec<i64>, String> {
+        let mut values = Vec::with_capacity(length.min(self.buffer.len()));
+        for _ in 0..length {
+            values.push(self.try_read_uint8()? as i64);
+        }
+        Ok(values)
     }
     pub fn write_list_uint16(&mut self, values: &[i64]) {
         for value in values {
@@ -264,7 +307,15 @@ impl Buffalo {
         }
     }
     pub fn read_list_uint16(&mut self, length: usize) -> Vec<i64> {
-        (0..length).map(|_| self.read_uint16() as i64).collect()
+        self.try_read_list_uint16(length)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+    pub fn try_read_list_uint16(&mut self, length: usize) -> Result<Vec<i64>, String> {
+        let mut values = Vec::with_capacity(length.min(self.buffer.len()));
+        for _ in 0..length {
+            values.push(self.try_read_uint16()? as i64);
+        }
+        Ok(values)
     }
     pub fn write_list_uint24(&mut self, values: &[i64]) {
         for value in values {

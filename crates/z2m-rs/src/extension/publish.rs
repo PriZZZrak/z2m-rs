@@ -42,6 +42,36 @@ pub struct ParsedTopic {
     pub r#type: String,
 }
 
+/// Raw result of matching an MQTT topic against the configured base topic,
+/// before device/group name resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopicMatch {
+    pub entity: String,
+    pub attribute: Option<String>,
+    pub r#type: String,
+}
+
+/// Pure topic matcher behind upstream `loadTopicGetSetRegex` / `parseTopic`.
+/// Kept free of bridge state so untrusted MQTT topics can be fuzzed directly.
+pub fn parse_topic_match(base_topic: &str, topic: &str) -> Option<TopicMatch> {
+    let pattern = format!("^{}/(.+?)/(get|set)(?:/(.+))?$", regex::escape(base_topic));
+    let regex = regex::Regex::new(&pattern).ok()?;
+    let captures = regex.captures(topic)?;
+
+    let raw_entity = captures.get(1)?.as_str();
+    // Upstream negative lookahead `(?!bridge/)`: only the bridge namespace
+    // itself is excluded, device names may start with "bridge".
+    if raw_entity == "bridge" || raw_entity.starts_with("bridge/") {
+        return None;
+    }
+
+    Some(TopicMatch {
+        entity: raw_entity.to_string(),
+        attribute: captures.get(3).map(|value| value.as_str().to_string()),
+        r#type: captures.get(2)?.as_str().to_string(),
+    })
+}
+
 /// Upstream `Publish` (`lib/extension/publish.ts:31`).
 pub struct Publish {
     context: crate::extension::extension::ExtensionContext,
@@ -85,25 +115,16 @@ impl Publish {
             .as_str()
             .unwrap_or("zigbee2mqtt")
             .to_string();
-        let pattern = format!("^{}/(.+?)/(get|set)(?:/(.+))?$", regex::escape(&base_topic));
-        let regex = regex::Regex::new(&pattern).ok()?;
-        let captures = regex.captures(topic)?;
-
-        let raw_entity = captures.get(1)?.as_str();
-        // Upstream negative lookahead `(?!bridge/)`: only the bridge namespace
-        // itself is excluded, device names may start with "bridge".
-        if raw_entity == "bridge" || raw_entity.starts_with("bridge/") {
-            return None;
-        }
+        let matched = parse_topic_match(&base_topic, topic)?;
 
         // Upstream `parseTopic` resolves `device_name[/endpoint_name]`.
-        let entity = self.zigbee.resolve_entity_and_endpoint(raw_entity);
+        let entity = self.zigbee.resolve_entity_and_endpoint(&matched.entity);
 
         Some(ParsedTopic {
             id: entity.id.clone(),
             endpoint: entity.endpoint_id.clone(),
-            attribute: captures.get(3).map(|value| value.as_str().to_string()),
-            r#type: captures.get(2)?.as_str().to_string(),
+            attribute: matched.attribute,
+            r#type: matched.r#type,
         })
     }
 

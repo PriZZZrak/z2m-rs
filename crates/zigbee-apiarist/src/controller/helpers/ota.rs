@@ -300,15 +300,21 @@ pub fn validate_firmware(file: &[u8], sha512_hex: Option<&str>) -> Result<Vec<u8
 }
 
 fn read_u16(buffer: &[u8], offset: usize) -> Result<u16, String> {
+    let end = offset
+        .checked_add(2)
+        .ok_or_else(|| "OTA image offset overflow".to_owned())?;
     let bytes = buffer
-        .get(offset..offset + 2)
+        .get(offset..end)
         .ok_or_else(|| format!("OTA image is truncated at offset {offset}"))?;
     Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
 }
 
 fn read_u32(buffer: &[u8], offset: usize) -> Result<u32, String> {
+    let end = offset
+        .checked_add(4)
+        .ok_or_else(|| "OTA image offset overflow".to_owned())?;
     let bytes = buffer
-        .get(offset..offset + 4)
+        .get(offset..end)
         .ok_or_else(|| format!("OTA image is truncated at offset {offset}"))?;
     Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
@@ -333,7 +339,10 @@ pub fn parse_ota_header(buffer: &[u8]) -> Result<OtaImageHeader, String> {
     let image_type = read_u16(buffer, 12)?;
     let file_version = read_u32(buffer, 14)?;
     let zigbee_stack_version = read_u16(buffer, 18)?;
-    let ota_header_string = String::from_utf8_lossy(&buffer[20..52])
+    let ota_header_string_bytes = buffer
+        .get(20..52)
+        .ok_or_else(|| "OTA image is truncated at offset 20".to_owned())?;
+    let ota_header_string = String::from_utf8_lossy(ota_header_string_bytes)
         .trim_end_matches('\0')
         .to_string();
     let total_image_size = read_u32(buffer, 52)?;
@@ -395,7 +404,10 @@ pub fn parse_ota_sub_element(
     position: usize,
 ) -> Result<(OtaImageElement, usize), String> {
     let tag_id = read_u16(buffer, position)?;
-    let length = read_u32(buffer, position + 2)?;
+    let length_offset = position
+        .checked_add(2)
+        .ok_or_else(|| "OTA image element offset overflow".to_owned())?;
+    let length = read_u32(buffer, length_offset)?;
     let meta_offset = if tag_id == OtaTagId::TelinkAes as u16 {
         8
     } else {

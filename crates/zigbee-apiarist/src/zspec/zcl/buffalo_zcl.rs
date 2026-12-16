@@ -1318,7 +1318,8 @@ fn f32_to_half(value: f32) -> u16 {
     let mut exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
     let mut mantissa = (bits >> 13) & 0x3ff;
     if exponent <= 0 {
-        mantissa = (mantissa | 0x400) >> (1 - exponent);
+        let shift = (1 - exponent).clamp(0, 31) as u32;
+        mantissa = (mantissa | 0x400) >> shift;
         exponent = 0;
     } else if exponent >= 31 {
         exponent = 31;

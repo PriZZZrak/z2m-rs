@@ -335,11 +335,9 @@ raw reports: `backups/20261216-qjs-profile/RESULTS.md`.
   `backups/20261215-rc3-gate/RESULTS.md`,
   `backups/20261216-qjs-profile/RESULTS.md`.
 
-## FUZZ-001 — coverage-guided fuzzing for untrusted parsers (planned for 0.1.3)
+## FUZZ-001 — coverage-guided fuzzing for untrusted parsers (closed in 0.1.3)
 
-**Status: planned for the next release (0.1.3).** Not part of 0.1.2: the rc2
-binary is frozen for the 24 h gate, and any code change now would require a new
-candidate and a full re-test.
+**Status: implemented in 0.1.3 development (2026-12-16).** Not part of 0.1.2.
 
 - **Why:** the bridge parses byte streams and files it does not author: ZNP
   frames from serial/TCP, ZCL payloads from devices, OTA images, onboarding
@@ -393,3 +391,42 @@ candidate and a full re-test.
 - **Non-goals:** fuzzing `quickjs-oxide` or arbitrary external converter JS
   (upstream engine scope and an intentional code-execution surface), the async
   dispatcher, hardware/serial and the signed-artifact trust path.
+
+### FUZZ-001 resolution (2026-12-16)
+
+- Added the dev-only `fuzz/` cargo-fuzz project (`exclude = ["fuzz"]` in the
+  root workspace), `fuzz/Cargo.lock`, six targets (`znp`, `zcl_frame`, `ota`,
+  `onboarding_zip`, `mqtt`, `artifact`), committed minimal seeds under
+  `fuzz/corpus/<target>/`, CI workflow `.github/workflows/fuzz.yml`, and
+  `docs/fuzzing.md`.
+- Hardened the untrusted parser paths exercised by the targets: fallible
+  `ZpiObject::try_from_unpi_frame`, `BuffaloZnp::try_read`,
+  `Buffalo::try_read_*`, `BuffaloZdo::try_read_response` (fallible reader modes
+  preserve the existing panic contract for the infallible APIs), checked OTA
+  offsets/header slice, bounded onboarding ZIP entries/uncompressed bytes,
+  pure `publish::parse_topic_match`, and fallible database parser
+  `converter_artifact::parse_database`.
+- Findings fixed during seeded fuzzing:
+  - empty global `writeRsp`/`writeStructuredRsp`/`configReportRsp` payloads
+    decoded as `[]` and panicked in `Frame::to_buffer` (`items[0]`); now emit
+    the upstream `SUCCESS` byte (`zcl_frame/regression-write-rsp-empty`);
+  - malformed semi-precision floats panicked in debug builds from an
+    overflowing f16 exponent shift (`f32_to_half` in both ZCL encoders);
+    clamped (`zcl_frame/regression-semi-prec-shift`);
+  - ZNP/ZDO malformed bytes used to panic through `catch_unwind`; they now
+    return `Err` and are logged as handled errors without `lifecycle: panic`.
+- Seeded bounded runs executed on x86_64-unknown-linux-gnu nightly with
+  libFuzzer coverage, debug assertions, timeout 10 s, RSS limit 2048 MB. Local
+  container used `-s none` because Zig's linker rejects the Rust ASAN runtime
+  archive; CI uses default AddressSanitizer. Results (see
+  `backups/20261216-fuzz/logs/`): 120 s/target smoke run then 300 s/target
+  parallel run, no crashes after the two ZCL fixes (`znp` 1,362,780;
+  `zcl_frame` 318,539; `ota` 9,450,247; `onboarding_zip` 1,681,477;
+  `mqtt` 200,380; `artifact` 7,181,182 executions in 300 s each). Logs are in
+  `backups/20261216-fuzz/logs/`; this local bounded evidence is not a
+  substitute for the longer-running scheduled CI campaigns.
+- Triage/release rule recorded in `docs/fuzzing.md`: a finding reachable from
+  untrusted input is a bug, fixed with a regression seed and (for parser bugs)
+  a deterministic test; expected handled parse failures are `error` records
+  with status code, not panics; an RC window finding requires the next
+  candidate and a full restart of the validation window.
