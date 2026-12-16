@@ -297,7 +297,12 @@ output are available; baseline in `backups/20261216-qjs-profile/RESULTS.md`.
   is a ceiling rather than a live-memory saver. Source retention (1.3–2.4 MB)
   is inside quickjs-oxide. Next: inspect definition/module cache size and
   per-device marginal cost, then decide on any runtime/GC tuning or a separate
-  native fast-path effort.
+  native fast-path effort. A 100-Lytko-thermostat local fixture
+  (`tools/virtual-node/fixtures/lytko-100.json`, 200 report/set cases with
+  unique IEEEs) completed with 0 errors; QuickJS reserved heap after GC was
+  **11.76 MB** (values 3.47 MB, strings 3.52 MB, dynamic code 2.61 MB, source
+  1.10 MB), confirming no per-device heap growth for the shared Lytko
+  definition.
 - Evidence: `backups/20261215-znpfix-probe/RESULTS.md`,
   `backups/20261215-znpfix-probe/samples.csv`,
   `backups/20261215-rc3-gate/RESULTS.md`,
