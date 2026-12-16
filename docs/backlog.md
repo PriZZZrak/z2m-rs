@@ -254,11 +254,28 @@ the `dev` diagnostics keep their feature-gated wrapper.
 - Evidence: `backups/20261215-rc3-gate/trim-server-check.md`,
   `trim-ctrl-3600000.log`, `trim-ctrl-5000.log`, `trim-off.log`.
 
-## QJS-001 — profile and reduce the QuickJS worker memory (0.1.3 candidate)
+## QJS-001 — profile and reduce the QuickJS worker memory (closed, no reduction)
 
-**Status: profiling started in 0.1.3; not part of 0.1.2.** Diagnostic
-`ConverterRuntime::memory_report()` (`dev` only) and `runtime_probe`
-output are available; baseline in `backups/20261216-qjs-profile/RESULTS.md`.
+**Status: closed 2026-12-16 after profiling; no worker memory reduction in
+0.1.3.** Diagnostic `ConverterRuntime::memory_report()` (`dev` only),
+`converter_differential --memory-report`, `runtime_probe` output and
+`tools/virtual-node/fixtures/lytko-100.json` remain available. Baseline and
+raw reports: `backups/20261216-qjs-profile/RESULTS.md`.
+
+- **Outcome:** the worker is flat, not leaking. Fixed QuickJS
+  bootstrap/engine reserved heap after GC is **8.74 MB**; two real paired
+  devices add to **14.09 MB**; 100 Lytko thermostats (shared definition) stay
+  at **11.76 MB** (14.46 MB over 4,000 repeated cases with the 256-outcome
+  window); the all-38-scenario fixture is **27.25 MB**. `--heap-mb 16/24/32`
+  changed reserved/live by 0 bytes on the paired fixture (the cap is only a
+  ceiling). The largest remaining item is source text retained for
+  `Function.prototype.toString` (~1.3–2.4 MB) inside `quickjs-oxide`; no
+  `RuntimeOptions` switch exists. Cache limits (`max_retained_outcomes` 256,
+  `max_metric_samples` 4096) are negligible; lazy loading already materializes
+  only paired-device modules.
+- **Decision:** keep QuickJS and accept the bounded worker cost for 0.1.3.
+  No low-risk code change gives a meaningful reduction; a full native
+  converter rewrite / hybrid fast path remains a separate 0.2+ decision.
 
 - Current breakdown (router `rc3` + per-thread `rc10test` probe): process RSS
   ~72 MB, live Rust allocations ~38 MB (peak ~40 MB), of which
