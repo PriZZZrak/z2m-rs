@@ -286,9 +286,22 @@ output are available; baseline in `backups/20261216-qjs-profile/RESULTS.md`.
   4. Only after profiling decide whether a hybrid native fast path for common
      clusters/device families is worthwhile while retaining QuickJS for
      general/external converters.
+- Progress 2026-12-16: `converter_differential --memory-report` now reports
+  the lazy paired-device path. QuickJS reserved heap after GC: empty
+  bootstrap/engine **8.74 MB**, 2 paired real devices (`sz-t04-lytko`)
+  **14.09 MB**, all 38 scenarios **27.25 MB**. Most of the worker's ~28–33 MB
+  live on Routerich is QuickJS reserved heap (values/strings/dynamic code +
+  source retention), not Rust bridge state; lazy loading is materializing only
+  device-specific modules. A heap-cap sweep (`--heap-mb 16/24/32`) on the
+  paired fixture kept reserved/live identical and 3/3 cases passing, so the cap
+  is a ceiling rather than a live-memory saver. Source retention (1.3–2.4 MB)
+  is inside quickjs-oxide. Next: inspect definition/module cache size and
+  per-device marginal cost, then decide on any runtime/GC tuning or a separate
+  native fast-path effort.
 - Evidence: `backups/20261215-znpfix-probe/RESULTS.md`,
   `backups/20261215-znpfix-probe/samples.csv`,
-  `backups/20261215-rc3-gate/RESULTS.md`.
+  `backups/20261215-rc3-gate/RESULTS.md`,
+  `backups/20261216-qjs-profile/RESULTS.md`.
 
 ## FUZZ-001 — coverage-guided fuzzing for untrusted parsers (planned for 0.1.3)
 

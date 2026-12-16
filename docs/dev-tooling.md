@@ -271,6 +271,10 @@ Useful options:
   cases and write RSS/VmSize/anonymous/live/JS-heap/GC/job samples.
 - `--heap-mb 32`, `--gc-every N` — worker heap cap and optional explicit GC
   every N cases.
+- `--memory-report` — include `memoryReport` and `memoryReportAfterGc`
+  (QuickJS arenas/value heap/code/caches/GC) in the output JSON; useful with
+  an empty `{"cases":[]}` fixture to measure the fixed bootstrap/engine
+  baseline versus paired-device definitions.
 
 For long replay/leak checks keep the fixture in `backups/` (not tracked) and
 inspect `--mem-out` with the same `rust_alloc_live_bytes`, `alloc_threads`,

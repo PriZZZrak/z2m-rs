@@ -323,6 +323,7 @@ async fn main() {
     let silent = std::env::args().any(|arg| arg == "--silent");
     let reuse_devices = std::env::args().any(|arg| arg == "--reuse-devices");
     let mem_only = std::env::args().any(|arg| arg == "--mem-only");
+    let memory_report_requested = std::env::args().any(|arg| arg == "--memory-report");
     let repeat: usize = arg("--repeat", "1").parse().unwrap_or(1);
     let mem_out = arg("--mem-out", "");
     let mem_every: usize = arg("--mem-every", "1000").parse().unwrap_or(1000).max(1);
@@ -761,7 +762,18 @@ async fn main() {
     }
 
     write_mem_sample(&mut mem_writer, total_cases, "final", &dispatcher);
-    let output = json!({
+    let memory_report = if memory_report_requested {
+        dispatcher.worker_memory_report().ok()
+    } else {
+        None
+    };
+    let memory_report_after_gc = if memory_report_requested {
+        let _ = dispatcher.force_gc();
+        dispatcher.worker_memory_report().ok()
+    } else {
+        None
+    };
+    let mut output = json!({
         "format": "z2m-rs-differential-rust/1",
         "fixture": fixture_path.display().to_string(),
         "upstream": {
@@ -774,6 +786,10 @@ async fn main() {
         "errors": results.iter().filter(|entry| !entry["error"].is_null()).count(),
         "skipped": results.iter().filter(|entry| entry["skipped"].as_bool() == Some(true)).count(),
     });
+    if memory_report_requested {
+        output["memoryReport"] = memory_report.unwrap_or(Value::Null);
+        output["memoryReportAfterGc"] = memory_report_after_gc.unwrap_or(Value::Null);
+    }
     let text = format!("{}\n", serde_json::to_string_pretty(&output).unwrap());
     if out_path == "-" {
         println!("{text}");

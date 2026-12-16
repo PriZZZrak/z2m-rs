@@ -214,6 +214,13 @@ impl ConverterDispatcher {
         self.runtime.lock().unwrap().run_gc()
     }
 
+    /// Diagnostic-only: read the QuickJS worker memory report. Compiled only
+    /// with the `dev` feature.
+    #[cfg(feature = "dev")]
+    pub fn worker_memory_report(&self) -> Result<Value, String> {
+        self.runtime.lock().unwrap().memory_report()
+    }
+
     fn install_channels(self: &Arc<Self>) -> Result<(), String> {
         let (events, host_receiver) = {
             let runtime = self.runtime.lock().unwrap();
