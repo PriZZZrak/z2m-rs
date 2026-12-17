@@ -46,6 +46,16 @@ cargo +nightly fuzz run znp fuzz/corpus/znp -- \
 cargo +nightly fuzz cmin znp fuzz/corpus/znp
 ```
 
+For a longer parallel campaign (default 4 h per target, all six targets), use
+the wrapper script. It copies the committed corpus under
+`backups/<YYYYMMDD>-fuzz-long/run-<UTC>/`, writes per-target logs and crash
+artifacts there, prints a summary, and exits non-zero if any target crashes:
+
+```sh
+tools/fuzz-long.sh                 # 14400 s per target, all targets
+tools/fuzz-long.sh 600 znp ota     # 10 min each for selected targets
+```
+
 `cargo fuzz run <target>` without an explicit corpus path uses
 `fuzz/corpus/<target>`. Reproduce a crash artifact with:
 
