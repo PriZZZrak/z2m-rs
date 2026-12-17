@@ -74,7 +74,7 @@ Converter modules are downloaded on demand from the pinned Release and verified 
 
 ### Docker
 
-The repository includes a multi-stage `Dockerfile` that builds the telemetry-free product binary from source and runs it on a slim Debian runtime. The CI workflow `.github/workflows/docker.yml` builds `linux/amd64` and `linux/arm64` images on pull requests and pushes; a manual dispatch with `push=true` publishes them to GHCR.
+The repository includes a multi-stage `Dockerfile` that builds the telemetry-free static musl product binary from source and runs it on Alpine. The CI workflow `.github/workflows/docker.yml` builds `linux/amd64` and `linux/arm64` images on pull requests and pushes; a manual dispatch with `push=true` publishes them to GHCR.
 
 Build the image locally and mount the data directory and coordinator device:
 

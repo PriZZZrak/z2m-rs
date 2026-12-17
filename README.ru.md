@@ -75,7 +75,7 @@ serial:
 
 ### Docker
 
-В репозитории есть многоступенчатый `Dockerfile`, который собирает telemetry-free продуктовый бинарник из исходников и запускает его на slim-образе Debian. CI workflow `.github/workflows/docker.yml` собирает образы `linux/amd64` и `linux/arm64` на pull request и push; ручной запуск с `push=true` публикует их в GHCR.
+В репозитории есть многоступенчатый `Dockerfile`, который собирает telemetry-free статический musl-бинарник из исходников и запускает его на Alpine. CI workflow `.github/workflows/docker.yml` собирает образы `linux/amd64` и `linux/arm64` на pull request и push; ручной запуск с `push=true` публикует их в GHCR.
 
 Соберите образ локально и смонтируйте каталог данных и устройство координатора:
 
