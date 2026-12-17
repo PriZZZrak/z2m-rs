@@ -36,15 +36,19 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     apt-get install -y --no-install-recommends ca-certificates curl xz-utils; \
     rm -rf /var/lib/apt/lists/*; \
     case "$(dpkg --print-architecture)" in \
-      amd64) zig_arch=x86_64 ;; \
-      arm64) zig_arch=aarch64 ;; \
+      amd64) zig_arch=x86_64; zigbuild_arch=x86_64-unknown-linux-gnu ;; \
+      arm64) zig_arch=aarch64; zigbuild_arch=aarch64-unknown-linux-gnu ;; \
       *) echo "unsupported build architecture" >&2; exit 1 ;; \
     esac; \
     curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-${zig_arch}-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz; \
     tar -C /usr/local -xJf /tmp/zig.tar.xz; \
     ln -s "/usr/local/zig-${zig_arch}-linux-${ZIG_VERSION}/zig" /usr/local/bin/zig; \
     rm /tmp/zig.tar.xz; \
-    cargo install cargo-zigbuild --version "${CARGO_ZIGBUILD_VERSION}" --locked; \
+    curl -fsSL "https://github.com/rust-cross/cargo-zigbuild/releases/download/v${CARGO_ZIGBUILD_VERSION}/cargo-zigbuild-${zigbuild_arch}.tar.xz" -o /tmp/cargo-zigbuild.tar.xz; \
+    mkdir -p /tmp/cargo-zigbuild; \
+    tar -xJf /tmp/cargo-zigbuild.tar.xz -C /tmp/cargo-zigbuild; \
+    install -m 0755 "$(find /tmp/cargo-zigbuild -type f -name cargo-zigbuild | head -n 1)" /usr/local/bin/cargo-zigbuild; \
+    rm -rf /tmp/cargo-zigbuild /tmp/cargo-zigbuild.tar.xz; \
     zig version; \
     cargo zigbuild --version
 

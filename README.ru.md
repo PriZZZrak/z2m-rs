@@ -75,7 +75,7 @@ serial:
 
 ### Docker
 
-В репозитории есть многоступенчатый `Dockerfile`, который собирает telemetry-free статический musl-бинарник из исходников и запускает его на Alpine. CI workflow `.github/workflows/docker.yml` собирает образы `linux/amd64` и `linux/arm64` на pull request и push; ручной запуск с `push=true` публикует их в GHCR.
+В репозитории есть многоступенчатый `Dockerfile`, который собирает telemetry-free статический musl-бинарник из исходников и запускает его на Alpine с включённым Windfront. CI workflow `.github/workflows/docker.yml` собирает образы `linux/amd64` и `linux/arm64` на pull request; push в `main` и теги `v*` публикуют образы в `ghcr.io/prizzzrak/zigbee2mqtt-rs` (`latest`, `main`/теги версий и SHA коммита), а ручной запуск публикует при включённом `push`.
 
 Соберите образ локально и смонтируйте каталог данных и устройство координатора:
 

@@ -74,7 +74,7 @@ Converter modules are downloaded on demand from the pinned Release and verified 
 
 ### Docker
 
-The repository includes a multi-stage `Dockerfile` that builds the telemetry-free static musl product binary from source and runs it on Alpine. The CI workflow `.github/workflows/docker.yml` builds `linux/amd64` and `linux/arm64` images on pull requests and pushes; a manual dispatch with `push=true` publishes them to GHCR.
+The repository includes a multi-stage `Dockerfile` that builds the telemetry-free static musl product binary from source and runs it on Alpine with Windfront included. The CI workflow `.github/workflows/docker.yml` builds `linux/amd64` and `linux/arm64` images on pull requests; pushes to `main` and `v*` tags publish images to `ghcr.io/prizzzrak/zigbee2mqtt-rs` (`latest`, `main`/version tags and commit SHA), and a manual dispatch publishes when `push` is enabled.
 
 Build the image locally and mount the data directory and coordinator device:
 
