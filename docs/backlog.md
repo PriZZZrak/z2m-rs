@@ -432,7 +432,9 @@ raw reports: `backups/20261216-qjs-profile/RESULTS.md`.
   - fixed-target rerun finding (2026-12-17, 2,874,750 executions): Xiaomi
     attribute 0xff01 CHAR_STR report overran the buffer and underflowed
     `buffer.len() - position` in `read_mi_struct`; fixed with a saturating
-    remaining check (`regression-mi-struct-string-overrun`).
+    remaining check (`regression-mi-struct-string-overrun`). A clean 1 h rerun
+    of fixed `zcl_frame` then passed: 8,359,311 executions, exit 0, 0
+    artifacts, peak RSS 40 MB (`backups/20261217-fuzz-long/RESULTS.md`).
 - Seeded bounded runs executed on x86_64-unknown-linux-gnu nightly with
   libFuzzer coverage, debug assertions, timeout 10 s, RSS limit 2048 MB. Local
   container used `-s none` because Zig's linker rejects the Rust ASAN runtime

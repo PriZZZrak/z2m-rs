@@ -168,5 +168,7 @@ timeout/slow-unit artifacts are committed as regression seeds and the fixed
 decoder completes both in under 130 ms. A rerun of the fixed `zcl_frame`
 target then found one more panic after 2,874,750 executions: the Xiaomi
 MI_STRUCT CHAR_STR overrun above; it was fixed by the same
-`regression-mi-struct-string-overrun` seed/test. Run logs are under
+`regression-mi-struct-string-overrun` seed/test. A clean 1 h rerun of the
+fixed `zcl_frame` then completed with exit 0: 8,359,311 executions, 0
+artifacts, peak RSS 40 MB. Run logs are under
 `backups/20261217-fuzz-long/`; see `backups/20261217-fuzz-long/RESULTS.md`.
