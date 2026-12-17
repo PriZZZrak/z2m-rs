@@ -426,7 +426,9 @@ raw reports: `backups/20261216-qjs-profile/RESULTS.md`.
   - long-campaign finding (2026-12-17): a small greenPower GPD_FRAME with
     nested STRUCT headers declaring 19,532 elements spent >10 s / hundreds of
     MB; nested struct/array counts are now bounded by remaining payload
-    (`regression-gpd-struct-loop-{timeout,slow}`).
+    (`regression-gpd-struct-loop-{timeout,slow}`). The other five targets
+    completed the same 4 h/target run with 0 artifacts (~698M executions
+    total; evidence in `backups/20261217-fuzz-long/RESULTS.md`).
 - Seeded bounded runs executed on x86_64-unknown-linux-gnu nightly with
   libFuzzer coverage, debug assertions, timeout 10 s, RSS limit 2048 MB. Local
   container used `-s none` because Zig's linker rejects the Rust ASAN runtime
