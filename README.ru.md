@@ -75,12 +75,12 @@ serial:
 
 ### Docker
 
-В репозитории есть многоступенчатый `Dockerfile`, который собирает telemetry-free статический musl-бинарник из исходников и запускает его на Alpine с включённым Windfront. CI workflow `.github/workflows/docker.yml` собирает образы `linux/amd64` и `linux/arm64` на pull request; push в `main` и теги `v*` публикуют образы в `ghcr.io/prizzzrak/zigbee2mqtt-rs` (`latest`, `main`/теги версий и SHA коммита), а ручной запуск публикует при включённом `push`.
+Готовые мультиархитектурные образы (`linux/amd64`, `linux/arm64`) публикуются в GitHub Container Registry как `ghcr.io/prizzzrak/zigbee2mqtt-rs` с тегами `latest` (из `main`), версий и SHA коммита. Образ содержит telemetry-free статический musl-бинарник на Alpine, Windfront UI (соответствующий `packaging/windfront.version`), том `/data` и порт `8080`. В репозитории также есть многоступенчатый `Dockerfile`, собирающий тот же образ из исходников.
 
-Соберите образ локально и смонтируйте каталог данных и устройство координатора:
+Скачайте опубликованный образ и запустите его со смонтированными каталогом данных и устройством координатора:
 
 ```sh
-docker build -t zigbee2mqtt-rs .
+docker pull ghcr.io/prizzzrak/zigbee2mqtt-rs:latest
 ```
 
 ```sh
@@ -88,10 +88,14 @@ docker run --rm -it \
   --device /dev/ttyUSB0:/dev/ttyUSB0 \
   -v "$PWD/data:/data" \
   -p 8080:8080 \
-  zigbee2mqtt-rs
+  ghcr.io/prizzzrak/zigbee2mqtt-rs:latest
 ```
 
-Положите `configuration.yaml` (и, если используются, `state.json`, `database.db` и `external_converters`) в `data/`; для TCP-координаторов ZNP уберите `--device` и настройте сетевой доступ и `serial.port`. Образ хранит данные в `/data` и открывает порт `8080`; он работает от root, чтобы открывать последовательное устройство. Ассеты Windfront UI включены в образ в `/usr/share/zigbee2mqtt/windfront`; чтобы запускать закреплённые конвертеры устройств из образа, смонтируйте artifact конвертеров и дерево `zigbee-herdsman` и задайте переменные `Z2M_CONVERTER_*`, описанные выше. `docker/docker-compose.example.yml` — пример compose-файла для старта.
+Для локальной сборки вместо этого выполните `docker build -t zigbee2mqtt-rs .` и используйте `zigbee2mqtt-rs` как имя образа в команде `docker run`.
+
+Положите `configuration.yaml` (и, если используются, `state.json`, `database.db` и `external_converters`) в `data/`; для TCP-координаторов ZNP уберите `--device` и настройте сетевой доступ и `serial.port`. Образ хранит данные в `/data` и открывает порт `8080`; он работает от root, чтобы открывать последовательное устройство. Ассеты Windfront UI включены в `/usr/share/zigbee2mqtt/windfront`; чтобы запускать закреплённые конвертеры устройств из образа, смонтируйте artifact конвертеров и дерево `zigbee-herdsman` и задайте переменные `Z2M_CONVERTER_*`, описанные выше. `docker/docker-compose.example.yml` — пример compose-файла для старта.
+
+CI workflow `.github/workflows/docker.yml` собирает образы `linux/amd64` и `linux/arm64` на pull request; push в `main` и теги `v*` публикуют образы в GHCR, а ручной запуск публикует при включённом `push`.
 
 ## Разработка
 

@@ -74,12 +74,12 @@ Converter modules are downloaded on demand from the pinned Release and verified 
 
 ### Docker
 
-The repository includes a multi-stage `Dockerfile` that builds the telemetry-free static musl product binary from source and runs it on Alpine with Windfront included. The CI workflow `.github/workflows/docker.yml` builds `linux/amd64` and `linux/arm64` images on pull requests; pushes to `main` and `v*` tags publish images to `ghcr.io/prizzzrak/zigbee2mqtt-rs` (`latest`, `main`/version tags and commit SHA), and a manual dispatch publishes when `push` is enabled.
+Prebuilt multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GitHub Container Registry as `ghcr.io/prizzzrak/zigbee2mqtt-rs` with `latest` (from `main`), version tags and commit SHA tags. The image contains the telemetry-free static musl product binary on Alpine, the Windfront UI (matching `packaging/windfront.version`), the `/data` volume and port `8080`. The repository also contains the multi-stage `Dockerfile`, which builds the same image from source.
 
-Build the image locally and mount the data directory and coordinator device:
+Pull the published image and run it with the data directory and coordinator device mounted:
 
 ```sh
-docker build -t zigbee2mqtt-rs .
+docker pull ghcr.io/prizzzrak/zigbee2mqtt-rs:latest
 ```
 
 ```sh
@@ -87,10 +87,14 @@ docker run --rm -it \
   --device /dev/ttyUSB0:/dev/ttyUSB0 \
   -v "$PWD/data:/data" \
   -p 8080:8080 \
-  zigbee2mqtt-rs
+  ghcr.io/prizzzrak/zigbee2mqtt-rs:latest
 ```
 
-Place `configuration.yaml` (and, if used, `state.json`, `database.db` and `external_converters`) in `data/`; for TCP ZNP coordinators omit `--device` and configure network access and `serial.port` accordingly. The image stores data in `/data` and exposes port `8080`; it runs as root so it can open the serial device. Windfront UI assets are included in the image at `/usr/share/zigbee2mqtt/windfront`; to run pinned device converters from the image, mount a converter artifact and `zigbee-herdsman` tree and set the `Z2M_CONVERTER_*` variables described above. `docker/docker-compose.example.yml` is a starting compose file.
+To build locally instead, run `docker build -t zigbee2mqtt-rs .` and use `zigbee2mqtt-rs` as the image name in the `docker run` command.
+
+Place `configuration.yaml` (and, if used, `state.json`, `database.db` and `external_converters`) in `data/`; for TCP ZNP coordinators omit `--device` and configure network access and `serial.port` accordingly. The image stores data in `/data` and exposes port `8080`; it runs as root so it can open the serial device. Windfront UI assets are included at `/usr/share/zigbee2mqtt/windfront`; to run pinned device converters from the image, mount a converter artifact and `zigbee-herdsman` tree and set the `Z2M_CONVERTER_*` variables described above. `docker/docker-compose.example.yml` is a starting compose file.
+
+The CI workflow `.github/workflows/docker.yml` builds `linux/amd64` and `linux/arm64` images on pull requests; pushes to `main` and `v*` tags publish images to GHCR, and a manual dispatch publishes when `push` is enabled.
 
 ## Development
 
