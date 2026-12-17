@@ -73,23 +73,17 @@ serial:
 
 Модули конвертеров скачиваются по запросу из закреплённого Release и проверяются до активации. `/etc/zigbee2mqtt-rs/mode` задаёт `on-demand` (по умолчанию) или `offline`. Каталог данных, ограничения сервиса, режимы конвертеров, внешние конвертеры и полная схема настроек: [конфигурация и сервис](docs/openwrt-packaging.md#data-and-procd).
 
-### Docker (заготовка)
+### Docker
 
-Используйте собранный выше Linux-бинарник и смонтируйте каталог данных и устройство координатора:
+В репозитории есть многоступенчатый `Dockerfile`, который собирает telemetry-free продуктовый бинарник из исходников и запускает его на slim-образе Debian. CI workflow `.github/workflows/docker.yml` собирает образы `linux/amd64` и `linux/arm64` на pull request и push; ручной запуск с `push=true` публикует их в GHCR.
 
-```dockerfile
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-COPY target/release/z2m-rs /usr/local/bin/z2m-rs
-ENV ZIGBEE2MQTT_DATA=/data
-VOLUME ["/data"]
-EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/z2m-rs"]
-```
+Соберите образ локально и смонтируйте каталог данных и устройство координатора:
 
 ```sh
 docker build -t zigbee2mqtt-rs .
+```
+
+```sh
 docker run --rm -it \
   --device /dev/ttyUSB0:/dev/ttyUSB0 \
   -v "$PWD/data:/data" \
@@ -97,7 +91,7 @@ docker run --rm -it \
   zigbee2mqtt-rs
 ```
 
-Положите `configuration.yaml` (и, если используются, `state.json`, `database.db` и `external_converters`) в `data/`; для TCP-координаторов ZNP уберите `--device` и настройте сетевой доступ и `serial.port`.
+Положите `configuration.yaml` (и, если используются, `state.json`, `database.db` и `external_converters`) в `data/`; для TCP-координаторов ZNP уберите `--device` и настройте сетевой доступ и `serial.port`. Образ хранит данные в `/data` и открывает порт `8080`; он работает от root, чтобы открывать последовательное устройство. Ассеты Windfront можно опционально смонтировать в `/usr/share/zigbee2mqtt/windfront`; чтобы запускать закреплённые конвертеры устройств из образа, смонтируйте artifact конвертеров и дерево `zigbee-herdsman` и задайте переменные `Z2M_CONVERTER_*`, описанные выше. `docker/docker-compose.example.yml` — пример compose-файла для старта.
 
 ## Разработка
 

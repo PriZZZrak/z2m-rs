@@ -72,23 +72,17 @@ With exclusive access to the coordinator, start the service:
 
 Converter modules are downloaded on demand from the pinned Release and verified before activation. `/etc/zigbee2mqtt-rs/mode` selects `on-demand` (default) or `offline`. Data directory, service limits, converter modes, external converters and the full settings schema: [configuration and service](docs/openwrt-packaging.md#data-and-procd).
 
-### Docker (draft)
+### Docker
 
-Use the Linux binary built above and mount the data directory and coordinator device:
+The repository includes a multi-stage `Dockerfile` that builds the telemetry-free product binary from source and runs it on a slim Debian runtime. The CI workflow `.github/workflows/docker.yml` builds `linux/amd64` and `linux/arm64` images on pull requests and pushes; a manual dispatch with `push=true` publishes them to GHCR.
 
-```dockerfile
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-COPY target/release/z2m-rs /usr/local/bin/z2m-rs
-ENV ZIGBEE2MQTT_DATA=/data
-VOLUME ["/data"]
-EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/z2m-rs"]
-```
+Build the image locally and mount the data directory and coordinator device:
 
 ```sh
 docker build -t zigbee2mqtt-rs .
+```
+
+```sh
 docker run --rm -it \
   --device /dev/ttyUSB0:/dev/ttyUSB0 \
   -v "$PWD/data:/data" \
@@ -96,7 +90,7 @@ docker run --rm -it \
   zigbee2mqtt-rs
 ```
 
-Place `configuration.yaml` (and, if used, `state.json`, `database.db` and `external_converters`) in `data/`; for TCP ZNP coordinators replace `--device` with network access and set `serial.port` accordingly.
+Place `configuration.yaml` (and, if used, `state.json`, `database.db` and `external_converters`) in `data/`; for TCP ZNP coordinators omit `--device` and configure network access and `serial.port` accordingly. The image stores data in `/data` and exposes port `8080`; it runs as root so it can open the serial device. Optional Windfront assets can be mounted at `/usr/share/zigbee2mqtt/windfront`; to run pinned device converters from the image, mount a converter artifact and `zigbee-herdsman` tree and set the `Z2M_CONVERTER_*` variables described above. `docker/docker-compose.example.yml` is a starting compose file.
 
 ## Development
 

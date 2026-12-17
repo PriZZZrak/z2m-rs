@@ -1,0 +1,21 @@
+services:
+  zigbee2mqtt:
+    build:
+      context: ..
+      args:
+        VERSION: dev
+    image: zigbee2mqtt-rs:local
+    restart: unless-stopped
+    devices:
+      # Use /dev/ttyACM0 or the actual coordinator device path.
+      - /dev/ttyUSB0:/dev/ttyUSB0
+    volumes:
+      - ../data:/data
+      # Optional: mount Windfront assets and/or converter runtime files.
+      # - /path/to/windfront:/usr/share/zigbee2mqtt/windfront:ro
+      # - /path/to/converter-artifact:/usr/share/zigbee2mqtt-rs/artifact:ro
+      # - /path/to/zigbee-herdsman:/usr/share/zigbee2mqtt-rs/herdsman:ro
+    environment:
+      ZIGBEE2MQTT_DATA: /data
+    ports:
+      - "8080:8080"
