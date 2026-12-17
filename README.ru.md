@@ -91,7 +91,7 @@ docker run --rm -it \
   zigbee2mqtt-rs
 ```
 
-Положите `configuration.yaml` (и, если используются, `state.json`, `database.db` и `external_converters`) в `data/`; для TCP-координаторов ZNP уберите `--device` и настройте сетевой доступ и `serial.port`. Образ хранит данные в `/data` и открывает порт `8080`; он работает от root, чтобы открывать последовательное устройство. Ассеты Windfront можно опционально смонтировать в `/usr/share/zigbee2mqtt/windfront`; чтобы запускать закреплённые конвертеры устройств из образа, смонтируйте artifact конвертеров и дерево `zigbee-herdsman` и задайте переменные `Z2M_CONVERTER_*`, описанные выше. `docker/docker-compose.example.yml` — пример compose-файла для старта.
+Положите `configuration.yaml` (и, если используются, `state.json`, `database.db` и `external_converters`) в `data/`; для TCP-координаторов ZNP уберите `--device` и настройте сетевой доступ и `serial.port`. Образ хранит данные в `/data` и открывает порт `8080`; он работает от root, чтобы открывать последовательное устройство. Ассеты Windfront UI включены в образ в `/usr/share/zigbee2mqtt/windfront`; чтобы запускать закреплённые конвертеры устройств из образа, смонтируйте artifact конвертеров и дерево `zigbee-herdsman` и задайте переменные `Z2M_CONVERTER_*`, описанные выше. `docker/docker-compose.example.yml` — пример compose-файла для старта.
 
 ## Разработка
 

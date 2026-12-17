@@ -90,7 +90,7 @@ docker run --rm -it \
   zigbee2mqtt-rs
 ```
 
-Place `configuration.yaml` (and, if used, `state.json`, `database.db` and `external_converters`) in `data/`; for TCP ZNP coordinators omit `--device` and configure network access and `serial.port` accordingly. The image stores data in `/data` and exposes port `8080`; it runs as root so it can open the serial device. Optional Windfront assets can be mounted at `/usr/share/zigbee2mqtt/windfront`; to run pinned device converters from the image, mount a converter artifact and `zigbee-herdsman` tree and set the `Z2M_CONVERTER_*` variables described above. `docker/docker-compose.example.yml` is a starting compose file.
+Place `configuration.yaml` (and, if used, `state.json`, `database.db` and `external_converters`) in `data/`; for TCP ZNP coordinators omit `--device` and configure network access and `serial.port` accordingly. The image stores data in `/data` and exposes port `8080`; it runs as root so it can open the serial device. Windfront UI assets are included in the image at `/usr/share/zigbee2mqtt/windfront`; to run pinned device converters from the image, mount a converter artifact and `zigbee-herdsman` tree and set the `Z2M_CONVERTER_*` variables described above. `docker/docker-compose.example.yml` is a starting compose file.
 
 ## Development
 

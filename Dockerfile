@@ -5,6 +5,24 @@
 ARG RUST_VERSION=1.99
 ARG ZIG_VERSION=0.14.1
 ARG CARGO_ZIGBUILD_VERSION=0.24.0
+ARG NODE_VERSION=22
+
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS windfront
+WORKDIR /windfront
+COPY packaging/windfront.version ./windfront.version
+RUN --mount=type=cache,target=/root/.npm \
+    set -eux; \
+    version="$(tr -d '[:space:]' < windfront.version)"; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    rm -rf /var/lib/apt/lists/*; \
+    curl -fsSL "https://registry.npmjs.org/zigbee2mqtt-windfront/-/zigbee2mqtt-windfront-${version}.tgz" -o /tmp/windfront.tgz; \
+    tar -xzf /tmp/windfront.tgz -C /windfront --strip-components=1; \
+    rm /tmp/windfront.tgz; \
+    WINDFRONT_VERSION="$version" node -e 'const p=require("/windfront/package.json"); if (p.name !== "zigbee2mqtt-windfront" || p.version !== process.env.WINDFRONT_VERSION) throw new Error(`unexpected package ${p.name}@${p.version}`);'; \
+    test -f /windfront/dist/index.html; \
+    test -f /windfront/LICENSE
+
 FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-bookworm AS builder
 
 ARG TARGETARCH
@@ -68,6 +86,9 @@ LABEL org.opencontainers.image.title="zigbee2mqtt-rs" \
 RUN apk add --no-cache ca-certificates tzdata tini
 
 COPY --from=builder /out/z2m-rs /usr/local/bin/z2m-rs
+COPY --from=windfront /windfront/dist/ /usr/share/zigbee2mqtt/windfront/
+COPY --from=windfront /windfront/package.json /usr/share/zigbee2mqtt/windfront/package.json
+COPY --from=windfront /windfront/LICENSE /usr/share/zigbee2mqtt/windfront/LICENSE
 COPY docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/zigbee2mqtt-rs/
 COPY licenses /usr/share/zigbee2mqtt-rs/licenses
