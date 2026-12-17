@@ -99,6 +99,10 @@ with `build-essential`/clang do not need this.
     spend >10 s and hundreds of MB in the tolerant decoder; nested
     struct/array counts are now bounded by the remaining payload before
     allocating or iterating.
+  - `zcl_frame/regression-mi-struct-string-overrun` — a report for Xiaomi
+    attribute `0xff01` with a CHAR_STR length overrunning the buffer caused
+    `buffer.len() - position` to underflow in `read_mi_struct`; now uses a
+    saturating remaining check.
 
 ## Triage rule
 
@@ -161,5 +165,8 @@ completed cleanly for five targets (0 artifacts: `znp` 7,355,127;
 `artifact` 299,031,076 executions) and found the `zcl_frame` GPD
 nested-struct timeout above (~25 min in, 109-byte input). The two minimized
 timeout/slow-unit artifacts are committed as regression seeds and the fixed
-decoder completes both in under 130 ms. Run logs are under
+decoder completes both in under 130 ms. A rerun of the fixed `zcl_frame`
+target then found one more panic after 2,874,750 executions: the Xiaomi
+MI_STRUCT CHAR_STR overrun above; it was fixed by the same
+`regression-mi-struct-string-overrun` seed/test. Run logs are under
 `backups/20261217-fuzz-long/`; see `backups/20261217-fuzz-long/RESULTS.md`.

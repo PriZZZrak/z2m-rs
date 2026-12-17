@@ -1250,7 +1250,7 @@ fn read_mi_struct(buffer: &[u8], position: &mut usize) -> Result<Value, FramePar
         *position += 1;
         let value = read_data_type(buffer, position, data_type)?;
         output.insert(id.to_string(), value);
-        let remaining = buffer.len() - *position;
+        let remaining = buffer.len().saturating_sub(*position);
         if remaining <= 1 {
             if remaining == 1 {
                 // Some Xiaomi structs have a trailing byte, skip it.

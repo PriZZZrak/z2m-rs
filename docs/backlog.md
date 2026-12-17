@@ -428,7 +428,11 @@ raw reports: `backups/20261216-qjs-profile/RESULTS.md`.
     MB; nested struct/array counts are now bounded by remaining payload
     (`regression-gpd-struct-loop-{timeout,slow}`). The other five targets
     completed the same 4 h/target run with 0 artifacts (~698M executions
-    total; evidence in `backups/20261217-fuzz-long/RESULTS.md`).
+    total; evidence in `backups/20261217-fuzz-long/RESULTS.md`);
+  - fixed-target rerun finding (2026-12-17, 2,874,750 executions): Xiaomi
+    attribute 0xff01 CHAR_STR report overran the buffer and underflowed
+    `buffer.len() - position` in `read_mi_struct`; fixed with a saturating
+    remaining check (`regression-mi-struct-string-overrun`).
 - Seeded bounded runs executed on x86_64-unknown-linux-gnu nightly with
   libFuzzer coverage, debug assertions, timeout 10 s, RSS limit 2048 MB. Local
   container used `-s none` because Zig's linker rejects the Rust ASAN runtime

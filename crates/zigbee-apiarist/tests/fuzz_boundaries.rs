@@ -228,3 +228,19 @@ fn zcl_gpd_nested_struct_count_is_bounded() {
         );
     }
 }
+
+#[test]
+fn zcl_mi_struct_char_str_overrun_is_rejected() {
+    use zigbee_apiarist::zspec::zcl::utils::CustomClusters;
+    use zigbee_apiarist::zspec::zcl::zcl_frame::try_from_buffer;
+    use zigbee_apiarist::zspec::zcl::zcl_header::Header;
+
+    // Crash from the 2026-12-17 fixed-target rerun: a report for Xiaomi
+    // attribute 0xff01 with CHAR_STR data whose declared length overruns the
+    // buffer used to underflow `buffer.len() - position` in read_mi_struct.
+    let seed = include_bytes!("../../../fuzz/corpus/zcl_frame/regression-mi-struct-string-overrun");
+    let cluster_id = u16::from_le_bytes([seed[1], seed[2]]);
+    let buffer = &seed[3..];
+    let header = Header::from_buffer(buffer).expect("header");
+    let _ = try_from_buffer(cluster_id, Some(header), buffer, &CustomClusters::empty());
+}
