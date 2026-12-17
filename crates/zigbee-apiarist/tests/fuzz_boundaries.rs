@@ -204,3 +204,27 @@ fn znp_and_zdo_fallible_parsers_reject_malformed_input_without_panicking() {
     );
     assert!(BuffaloZdo::try_read_response(false, 0xffff, &[0]).is_err());
 }
+
+#[test]
+fn zcl_gpd_nested_struct_count_is_bounded() {
+    use zigbee_apiarist::zspec::zcl::utils::CustomClusters;
+    use zigbee_apiarist::zspec::zcl::zcl_frame::try_from_buffer;
+    use zigbee_apiarist::zspec::zcl::zcl_header::Header;
+
+    // Regression seeds from the 2026-12-17 long fuzz run: a small greenPower
+    // GPD_FRAME payload with a huge nested STRUCT count used to spend >10 s
+    // and hundreds of MB; it must be rejected immediately.
+    let seeds: [&[u8]; 2] = [
+        include_bytes!("../../../fuzz/corpus/zcl_frame/regression-gpd-struct-loop-timeout"),
+        include_bytes!("../../../fuzz/corpus/zcl_frame/regression-gpd-struct-loop-slow"),
+    ];
+    for seed in seeds {
+        assert_eq!(seed[0], 0x07, "greenPower selector");
+        let buffer = &seed[1..];
+        let header = Header::from_buffer(buffer).expect("header");
+        assert!(
+            try_from_buffer(0x0021, Some(header), buffer, &CustomClusters::empty()).is_err(),
+            "oversized GPD struct count must be rejected"
+        );
+    }
+}

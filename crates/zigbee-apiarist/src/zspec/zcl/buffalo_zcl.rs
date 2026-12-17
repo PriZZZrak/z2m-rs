@@ -1031,11 +1031,19 @@ impl BuffaloZcl {
             })
         } else if dtype == DataType::ARRAY as u8 {
             let element_type = self.read_u8();
-            let count = self.read_u16();
+            let count = usize::from(self.read_u16());
+            let remaining = self
+                .buffer
+                .len()
+                .saturating_sub(self.position.min(self.buffer.len()));
             if count == 0xffff {
                 json!([])
+            } else if count > remaining.max(1024) {
+                return Err(FrameParseError::Other(
+                    "ZCL array element count exceeds payload".to_string(),
+                ));
             } else {
-                let mut items = Vec::with_capacity((count as usize).min(self.buffer.len()));
+                let mut items = Vec::with_capacity(count.min(self.buffer.len()));
                 for _ in 0..count {
                     items.push(self.try_read_dtype_with(element_type, depth + 1)?);
                 }
@@ -1043,8 +1051,16 @@ impl BuffaloZcl {
             }
         } else if dtype == DataType::STRUCT as u8 {
             let count = usize::from(self.read_u8()) | (usize::from(self.read_u8()) << 8);
+            let remaining = self
+                .buffer
+                .len()
+                .saturating_sub(self.position.min(self.buffer.len()));
             if count == 0xffff {
                 json!([])
+            } else if count > remaining {
+                return Err(FrameParseError::Other(
+                    "ZCL struct element count exceeds payload".to_string(),
+                ));
             } else {
                 let mut items = Vec::with_capacity(count.min(self.buffer.len()));
                 for _ in 0..count {

@@ -422,7 +422,11 @@ raw reports: `backups/20261216-qjs-profile/RESULTS.md`.
     overflowing f16 exponent shift (`f32_to_half` in both ZCL encoders);
     clamped (`zcl_frame/regression-semi-prec-shift`);
   - ZNP/ZDO malformed bytes used to panic through `catch_unwind`; they now
-    return `Err` and are logged as handled errors without `lifecycle: panic`.
+    return `Err` and are logged as handled errors without `lifecycle: panic`;
+  - long-campaign finding (2026-12-17): a small greenPower GPD_FRAME with
+    nested STRUCT headers declaring 19,532 elements spent >10 s / hundreds of
+    MB; nested struct/array counts are now bounded by remaining payload
+    (`regression-gpd-struct-loop-{timeout,slow}`).
 - Seeded bounded runs executed on x86_64-unknown-linux-gnu nightly with
   libFuzzer coverage, debug assertions, timeout 10 s, RSS limit 2048 MB. Local
   container used `-s none` because Zig's linker rejects the Rust ASAN runtime

@@ -662,9 +662,15 @@ fn read_data_type_depth(
         0xf1 => json!(take_exact(16, position)?),
         0x4c => {
             let bytes = take_exact(2, position)?;
-            let count = u16::from_le_bytes([bytes[0], bytes[1]]);
+            let count = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            let remaining = buffer.len().saturating_sub((*position).min(buffer.len()));
             if count == 0xffff {
                 return Ok(json!([]));
+            }
+            if count > remaining {
+                return Err(FrameParseError::Other(
+                    "ZCL struct element count exceeds payload".to_string(),
+                ));
             }
             let mut items = Vec::new();
             for _ in 0..count {
@@ -677,9 +683,15 @@ fn read_data_type_depth(
         0x48 => {
             let element_type = take_exact(1, position)?[0];
             let bytes = take_exact(2, position)?;
-            let count = u16::from_le_bytes([bytes[0], bytes[1]]);
+            let count = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            let remaining = buffer.len().saturating_sub((*position).min(buffer.len()));
             if count == 0xffff {
                 return Ok(json!([]));
+            }
+            if count > remaining.max(1024) {
+                return Err(FrameParseError::Other(
+                    "ZCL array element count exceeds payload".to_string(),
+                ));
             }
             let mut items = Vec::new();
             for _ in 0..count {

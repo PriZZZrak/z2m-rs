@@ -94,6 +94,11 @@ with `build-essential`/clang do not need this.
     `items[0]`.
   - `zcl_frame/regression-semi-prec-shift` — malformed semi-precision float
     values saturate the f16 exponent shift instead of panicking in debug builds.
+  - `zcl_frame/regression-gpd-struct-loop-{timeout,slow}` — a small greenPower
+    GPD_FRAME with nested `STRUCT` headers declaring 19,532 elements used to
+    spend >10 s and hundreds of MB in the tolerant decoder; nested
+    struct/array counts are now bounded by the remaining payload before
+    allocating or iterating.
 
 ## Triage rule
 
@@ -149,3 +154,10 @@ local run is a smoke/regression gate, not the longer-running campaign tracked
 by the scheduled CI job; no production readiness claim is derived from it. The
 ZNP/ZDO fallible decoders, OTA checked offsets, MQTT pure matcher and
 onboarding ZIP caps were exercised by the same runs.
+
+A subsequent 4 h/target parallel campaign (`tools/fuzz-long.sh`, 2026-12-17)
+found the `zcl_frame` GPD nested-struct timeout above in its second hour; the
+two minimized timeout/slow-unit artifacts are committed as regression seeds
+and the fixed decoder completes both in under 130 ms. The other five targets
+had no artifacts when the finding was fixed; their run logs remain under
+`backups/20261217-fuzz-long/`.
