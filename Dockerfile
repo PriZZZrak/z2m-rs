@@ -50,7 +50,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     install -m 0755 "$(find /tmp/cargo-zigbuild -type f -name cargo-zigbuild | head -n 1)" /usr/local/bin/cargo-zigbuild; \
     rm -rf /tmp/cargo-zigbuild /tmp/cargo-zigbuild.tar.xz; \
     zig version; \
-    cargo zigbuild --version
+    cargo-zigbuild --version
 
 # Keep this list limited to the files required by the z2m-rs build (the
 # workspace manifest also declares tools/hil-runner, and frontend.rs embeds
