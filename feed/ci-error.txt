@@ -1,0 +1,5 @@
+run: https://github.com/PriZZZrak/z2m-rs/actions/runs/50359082732
+ref: refs/tags/v0.1.3
+sha: b1c07e6e8071e04902c09f4b8b667c757eadefd7
+
+run=50359082732 ref=refs/tags/v0.1.3
