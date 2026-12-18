@@ -60,8 +60,8 @@ COPY crates ./crates
 COPY tools/hil-runner ./tools/hil-runner
 COPY packaging/windfront.version ./packaging/windfront.version
 
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,sharing=locked \
     set -eux; \
     case "$TARGETARCH" in \
       amd64) rust_target=x86_64-unknown-linux-musl ;; \

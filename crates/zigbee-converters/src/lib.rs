@@ -1,5 +1,5 @@
 // Original: .upstream/zigbee2mqtt/node_modules/zigbee-herdsman-converters/dist (shared modules)
-// Upstream revision: zigbee-herdsman-converters 26.125.0 (zigbee2mqtt 2.14.3).
+// Upstream revision: zigbee-herdsman-converters 26.139.0 (zigbee2mqtt 2.14.4).
 //
 // Rust replacement for the part of `zigbee-herdsman-converters` that
 // zigbee2mqtt needs to run. AGENTS §5 Q4: the converter database, vendor
@@ -22,5 +22,7 @@ pub use definition::{
 pub use exposes::{access, Expose, Exposes, Fingerprint, WhiteLabel};
 pub use registry::{normalize_model_id, DefinitionRegistry};
 
-/// Crate version (Rust replacement for the upstream package version).
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Upstream zigbee-herdsman-converters compatibility version reported in
+/// `bridge/info.zigbee_herdsman_converters.version`. Keep in sync with
+/// `packaging/converter-release.json` (`zigbeeHerdsmanConverters`).
+pub const VERSION: &str = "26.139.0";

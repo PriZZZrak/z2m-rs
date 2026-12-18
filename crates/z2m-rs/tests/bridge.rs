@@ -543,6 +543,17 @@ async fn bridge_info_reports_the_real_runtime_version() {
         .find(|(topic, _, _)| topic == "zigbee2mqtt/bridge/info")
         .expect("bridge info");
     let payload: Value = serde_json::from_str(payload).unwrap();
+    let pins: Value =
+        serde_json::from_str(include_str!("../../../packaging/converter-release.json")).unwrap();
+    assert_eq!(payload["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        payload["zigbee_herdsman"]["version"],
+        pins["zigbeeHerdsman"]
+    );
+    assert_eq!(
+        payload["zigbee_herdsman_converters"]["version"],
+        pins["zigbeeHerdsmanConverters"]
+    );
     let node_version = payload["os"]["node_version"]
         .as_str()
         .expect("os.node_version string");

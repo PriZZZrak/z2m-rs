@@ -1,6 +1,6 @@
 # Status and limitations
 
-Current as of 2026-12-15. Hardware claims are backed by dated HIL reports under
+Current as of 2026-12-18. Hardware claims are backed by dated HIL reports under
 [hil/](hil/README.md); they describe the recorded build and date, not the
 current tree.
 
@@ -8,8 +8,10 @@ current tree.
 
 - Pins: zigbee2mqtt **2.14.4** (`11eb3b11`), herdsman **11.3.0**, converters
   **26.139.0**, Windfront **2.15.5**.
-- Target product release: **0.1.2**. `0.1.2-rc1` is the telemetry-enabled
-  validation build; the final `0.1.2` product package is telemetry-free.
+- Current product release: **0.1.3** (telemetry-free; see
+  [release notes](releases/v0.1.3.md)). `0.1.2` remains the prior deployed
+  baseline; `0.1.2-rc1` was its telemetry-enabled validation build. No
+  Routerich deployment is claimed for `0.1.3` yet.
 - Production migration was executed on **2026-12-02**: Node.js packages and
   `/opt/zigbee2mqtt` were removed, and Routerich runs `zigbee2mqtt-rs` only.
   The earlier HIL-2 rollback to Node.js was superseded by this migration.

@@ -1,9 +1,9 @@
 # Documentation
 
-Current pins (2026-12-11): zigbee2mqtt **2.14.4** (`11eb3b11`), herdsman
-**11.3.0**, converters **26.139.0**, Windfront **2.15.5**. The target product
-release is **0.1.2**; `0.1.2-rc1` is the telemetry-enabled validation build and
-the final package will be telemetry-free.
+Current pins (2026-12-18): zigbee2mqtt **2.14.4** (`11eb3b11`), herdsman
+**11.3.0**, converters **26.139.0**, Windfront **2.15.5**. The current product
+release is **0.1.3** (telemetry-free); `0.1.2` remains the prior deployed
+baseline and `0.1.2-rc1` was its telemetry-enabled validation build.
 
 Documents without a historical banner describe current behaviour. Dated HIL
 reports, parity checklists and benchmarks live under [evidence/](evidence/README.md)
@@ -18,7 +18,7 @@ operational guidance.
 - [Production migration and rollback plan](migration-production.md) — executed 2026-12-02
 - [Remote diagnostics](observability.md) (release-candidate builds only) and [Virtual Node Oracle](../tools/virtual-node/README.md)
 - [Development tooling guide](dev-tooling.md): `dev` feature, diagnostics/memory probes, telemetry collector, benchmark and Virtual Node workflows
-- [0.1.2 release plan](release-plan-0.1.2.md) and [release notes](releases/v0.1.2.md)
+- [0.1.3 release notes](releases/v0.1.3.md), [0.1.2 release plan](release-plan-0.1.2.md) and [0.1.2 release notes](releases/v0.1.2.md)
 
 ## Current development and operations
 
