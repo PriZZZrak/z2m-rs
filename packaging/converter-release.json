@@ -1,6 +1,6 @@
 {
-  "tag": "converter-vz2hc-26.139.0-zh-11.3.0-abi1",
-  "artifactId": "z2hc-26.139.0-zh-11.3.0-abi1",
+  "tag": "converter-vz2hc-26.139.0-zh-11.3.0-abi1-r2",
+  "artifactId": "z2hc-26.139.0-zh-11.3.0-abi1-r2",
   "hostAbi": 1,
   "engine": "quickjs-oxide",
   "engineVersion": "0.5.0",

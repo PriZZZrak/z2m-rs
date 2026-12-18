@@ -67,7 +67,7 @@ RustCrypto provider; aarch64 musl static build.
 
 > Historical section: it records the first published converter artifact
 > (`converter-vz2hc-26.125.0-zh-11.2.0-abi1`). The current pin is
-> `converter-vz2hc-26.139.0-zh-11.3.0-abi1` (426 assets, 421 modules); see
+> `converter-vz2hc-26.139.0-zh-11.3.0-abi1-r2` (426 assets, 421 modules); see
 > [converter artifact generator](converter-artifact-generator.md).
 
 - Trusted store: `https://github.com/PriZZZrak/z2m-rs/releases/download/converter-vz2hc-26.125.0-zh-11.2.0-abi1/`.
