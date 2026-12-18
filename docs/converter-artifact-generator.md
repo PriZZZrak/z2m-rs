@@ -365,7 +365,7 @@ and 421 flat module assets (`<id>.js`, e.g. `tuya-1.js`) = 426 assets, below
 GitHub's 1000-asset limit. Example:
 
 ```
-https://github.com/PriZZZrak/zigbee2mqtt-rs/releases/download/converter-vz2hc-26.139.0-zh-11.3.0-abi1/tuya-1.js
+https://github.com/PriZZZrak/z2m-rs/releases/download/converter-vz2hc-26.139.0-zh-11.3.0-abi1/tuya-1.js
 ```
 
 `modules.retrieval` in the installed manifest is exactly that base (with a

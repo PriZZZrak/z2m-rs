@@ -8,7 +8,7 @@
 # repository. Override the location with GITHUB_TOKEN_FILE.
 set -euo pipefail
 
-repo=${GITHUB_REPOSITORY:-PriZZZrak/zigbee2mqtt-rs}
+repo=${GITHUB_REPOSITORY:-PriZZZrak/z2m-rs}
 config=${GITHUB_TOKEN_FILE:-$HOME/.config/zigbee2mqtt-rs/github.env}
 
 install -d -m 700 "$(dirname "$config")"

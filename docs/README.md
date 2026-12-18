@@ -48,4 +48,4 @@ description of the current tree.
 Archived plans, studies and the completed 0.1.1 release plan live in
 [archive/](archive/README.md); dated HIL records remain in [hil/](hil/README.md).
 The previous Boa implementation and its parity material are on the
-[archive branch](https://github.com/PriZZZrak/zigbee2mqtt-rs/tree/archive/boa-js-host-20261106).
+[archive branch](https://github.com/PriZZZrak/z2m-rs/tree/archive/boa-js-host-20261106).

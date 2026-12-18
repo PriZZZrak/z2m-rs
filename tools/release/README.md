@@ -13,9 +13,9 @@ workflow.
 
 ## One-time token setup
 
-Create a fine-grained personal access token for `PriZZZrak/zigbee2mqtt-rs`:
+Create a fine-grained personal access token for `PriZZZrak/z2m-rs`:
 
-- Repository access: only `PriZZZrak/zigbee2mqtt-rs`.
+- Repository access: only `PriZZZrak/z2m-rs`.
 - Permissions: **Contents: Read and write** (Metadata is read-only and
   implicit). A classic token with the `repo` scope also works.
 
@@ -45,7 +45,7 @@ Verify the token and list the repository:
 ```sh
 token=$(sed -n 's/^GITHUB_TOKEN=//p' "$HOME/.config/zigbee2mqtt-rs/github.env")
 curl -fsS -H "Authorization: Bearer $token" \
-  https://api.github.com/repos/PriZZZrak/zigbee2mqtt-rs >/dev/null \
+  https://api.github.com/repos/PriZZZrak/z2m-rs >/dev/null \
   && echo token-ok
 ```
 

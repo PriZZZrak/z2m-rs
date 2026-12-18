@@ -319,7 +319,7 @@ commissioning, insufficient overlay, or unresolved functional differential.
 
 | Item | Status |
 |---|---|
-| Rust CI ipk | `zigbee2mqtt-rs_0.1.0-rc4-r1_aarch64_cortex-a53.ipk`; Actions run [46726417738](https://github.com/PriZZZrak/zigbee2mqtt-rs/actions/runs/46726417738), commit `a03bd97`, tag `v0.1.0-rc4` |
+| Rust CI ipk | `zigbee2mqtt-rs_0.1.0-rc4-r1_aarch64_cortex-a53.ipk`; Actions run [46726417738](https://github.com/PriZZZrak/z2m-rs/actions/runs/46726417738), commit `a03bd97`, tag `v0.1.0-rc4` |
 | Rust ipk SHA-256 | `b0d020305b4760bc3ae8b75ad1f01310759690f158088ce5477f210664490089` |
 | Source archive SHA-256 | `0f837a2ba7e3d677fd7dd2273e8d0a221decc92f5b4b4ec41eaa5a0a90acfea8` |
 | Artifact manifest SHA-256 | `5cd34c1226da5ec8dda6745b9d9b88a71596b664416c622b3b96dd1d28942ced` |

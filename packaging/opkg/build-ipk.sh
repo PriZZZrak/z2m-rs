@@ -32,7 +32,7 @@ mkdir -p "$work/control"
     printf 'Section: net\n'
     printf 'Priority: optional\n'
     printf 'Maintainer: zigbee2mqtt-rs <noreply@github.com>\n'
-    printf 'Source: https://github.com/PriZZZrak/zigbee2mqtt-rs\n'
+    printf 'Source: https://github.com/PriZZZrak/z2m-rs\n'
     if [ -n "$depends" ]; then
         printf 'Depends: %s\n' "$depends"
     fi

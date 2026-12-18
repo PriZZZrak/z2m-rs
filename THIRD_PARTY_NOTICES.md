@@ -59,10 +59,10 @@ archive alongside the binary in the feed.
 | Other Rust and Node dependencies | [`Cargo.lock`](Cargo.lock), [CI npm lock](.github/ci/package-lock.json) and tool-specific manifests | Dependency licenses are separate. New bridge source bundles include the locked Rust dependencies with their original license and notice files. Windfront source bundles include its upstream sources, npm lock and the packaging recipe; the IPK preserves its upstream license and any bundled notices. |
 
 Existing binary and converter assets keep their original bytes. The
-[converter Release notes](https://github.com/PriZZZrak/zigbee2mqtt-rs/releases/tag/converter-vz2hc-26.125.0-zh-11.2.0-abi1)
-and the [legacy Pages mirror](https://prizzzrak.github.io/zigbee2mqtt-rs/herdsman-converters/latest/LICENSE.txt)
+[converter Release notes](https://github.com/PriZZZrak/z2m-rs/releases/tag/converter-vz2hc-26.125.0-zh-11.2.0-abi1)
+and the [legacy Pages mirror](https://prizzzrak.github.io/z2m-rs/herdsman-converters/latest/LICENSE.txt)
 carry the converter MIT notice. The signed feed's `0.0.1-hil1-r1` bridge IPK has no
 license/notice directory; the Windfront 2.15.1 IPK has its upstream `LICENSE`
-but no source pointer in the payload. See the [source links alongside the feed](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/SOURCE.md).
+but no source pointer in the payload. See the [source links alongside the feed](https://prizzzrak.github.io/z2m-rs/feed/SOURCE.md).
 Historical binaries have not been independently rebuilt from those source
 revisions; these links do not certify every historical distribution.

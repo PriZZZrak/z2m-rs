@@ -80,9 +80,9 @@ ARG COMMIT=unknown
 
 LABEL org.opencontainers.image.title="zigbee2mqtt-rs" \
       org.opencontainers.image.description="Pure-Rust Zigbee to MQTT bridge" \
-      org.opencontainers.image.url="https://github.com/PriZZZrak/zigbee2mqtt-rs" \
-      org.opencontainers.image.source="https://github.com/PriZZZrak/zigbee2mqtt-rs" \
-      org.opencontainers.image.documentation="https://github.com/PriZZZrak/zigbee2mqtt-rs#readme" \
+      org.opencontainers.image.url="https://github.com/PriZZZrak/z2m-rs" \
+      org.opencontainers.image.source="https://github.com/PriZZZrak/z2m-rs" \
+      org.opencontainers.image.documentation="https://github.com/PriZZZrak/z2m-rs#readme" \
       org.opencontainers.image.licenses="GPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"

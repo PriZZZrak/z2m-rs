@@ -70,7 +70,7 @@ RustCrypto provider; aarch64 musl static build.
 > `converter-vz2hc-26.139.0-zh-11.3.0-abi1` (426 assets, 421 modules); see
 > [converter artifact generator](converter-artifact-generator.md).
 
-- Trusted store: `https://github.com/PriZZZrak/zigbee2mqtt-rs/releases/download/converter-vz2hc-26.125.0-zh-11.2.0-abi1/`.
+- Trusted store: `https://github.com/PriZZZrak/z2m-rs/releases/download/converter-vz2hc-26.125.0-zh-11.2.0-abi1/`.
 - Release assets: `manifest.json`, `index.z2idx1`, `index.json`, `graph.json` and
   **408 flat module files** (e.g. `tuya-1.js`), 412 assets total (< 1000 cap).
   Example: `.../converter-vz2hc-26.125.0-zh-11.2.0-abi1/tuya-1.js`.
@@ -83,7 +83,7 @@ RustCrypto provider; aarch64 musl static build.
   and keeps the redirect/time/size limits. Signed CDN query strings are allowed
   on redirects only.
 - **Publication verified.** Actions run
-  `https://github.com/PriZZZrak/zigbee2mqtt-rs/actions/runs/46012408128`
+  `https://github.com/PriZZZrak/z2m-rs/actions/runs/46012408128`
   succeeded (3m30s) and published the release. All 413 assets were downloaded
   and verified (`verify-release.js`): manifest `5cd34c12…`, index
   `49f5186f…`, `tuya-1.js` `055da527…`; `SHA256SUMS` matches.
@@ -106,7 +106,7 @@ RustCrypto provider; aarch64 musl static build.
   variant. Missing definitions are reported per device/module, never silently
   degraded.
 - **SDK build verified in CI.** Actions run
-  `https://github.com/PriZZZrak/zigbee2mqtt-rs/actions/runs/46016877970`
+  `https://github.com/PriZZZrak/z2m-rs/actions/runs/46016877970`
   succeeded (5m10s). The published ipk
   `feed/zigbee2mqtt-rs_0.0.1-hil1-r1_aarch64_cortex-a53.ipk`
   (sha256 `33f7abb87c76a923b71e8d4bbc715af8dc4db7c25bf57c7b6811198d64900648`,

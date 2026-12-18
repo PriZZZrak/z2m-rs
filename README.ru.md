@@ -39,13 +39,13 @@ $env:ZIGBEE2MQTT_DATA = "$PWD\data"
 
 ### Репозиторий пакетов OpenWrt
 
-Двоичные пакеты публикуются в [подписанном opkg-фиде](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages) для `aarch64_cortex-a53`; Windfront UI — отдельный пакет. Убедитесь, что `usign -F -p` выводит отпечаток ключа фида `70a94d533b5a96a5`, прежде чем импортировать ключ:
+Двоичные пакеты публикуются в [подписанном opkg-фиде](https://prizzzrak.github.io/z2m-rs/feed/Packages) для `aarch64_cortex-a53`; Windfront UI — отдельный пакет. Убедитесь, что `usign -F -p` выводит отпечаток ключа фида `70a94d533b5a96a5`, прежде чем импортировать ключ:
 
 ```sh
-wget -O /tmp/z2m-feed.pub https://prizzzrak.github.io/zigbee2mqtt-rs/feed/public.key
+wget -O /tmp/z2m-feed.pub https://prizzzrak.github.io/z2m-rs/feed/public.key
 usign -F -p /tmp/z2m-feed.pub
 opkg-key add /tmp/z2m-feed.pub
-printf '\nsrc/gz z2m_rs https://prizzzrak.github.io/zigbee2mqtt-rs/feed\n' >> /etc/opkg/customfeeds.conf
+printf '\nsrc/gz z2m_rs https://prizzzrak.github.io/z2m-rs/feed\n' >> /etc/opkg/customfeeds.conf
 opkg update
 opkg install zigbee2mqtt-rs
 # optional UI

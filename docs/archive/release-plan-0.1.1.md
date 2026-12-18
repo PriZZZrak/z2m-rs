@@ -238,7 +238,7 @@ for audit only.
 - Evidence copies: `backups/20261210-release-0.1.1/`; the withdrawn rc22
   artifacts are under `backups/20261210-release-rc22-r7/superseded/`.
 - GitHub Release **`v0.1.1`** published:
-  <https://github.com/PriZZZrak/zigbee2mqtt-rs/releases/tag/v0.1.1> with the
+  <https://github.com/PriZZZrak/z2m-rs/releases/tag/v0.1.1> with the
   ipk (8,804,293 bytes), `.ipk.meta`, source archive (40,362,570 bytes) and
   `SHA256SUMS`; a fresh download of the ipk matches
   `a6ee50e2…`. The release is marked latest and not a prerelease.

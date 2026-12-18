@@ -715,7 +715,7 @@ mod tests {
         let base = ParsedUrl {
             host: "github.com".to_owned(),
             port: 443,
-            path: "/PriZZZrak/zigbee2mqtt-rs/releases/download/converter-v1/".to_owned(),
+            path: "/PriZZZrak/z2m-rs/releases/download/converter-v1/".to_owned(),
         };
         let asset = ParsedUrl {
             host: "release-assets.githubusercontent.com".to_owned(),

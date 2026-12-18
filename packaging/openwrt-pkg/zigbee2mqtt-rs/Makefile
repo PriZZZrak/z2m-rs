@@ -17,7 +17,7 @@ define Package/zigbee2mqtt-rs
   CATEGORY:=Utilities
   TITLE:=Zigbee to MQTT bridge (Rust)
   DEPENDS:=
-  URL:=https://github.com/PriZZZrak/zigbee2mqtt-rs
+  URL:=https://github.com/PriZZZrak/z2m-rs
 endef
 
 define Package/zigbee2mqtt-rs/description

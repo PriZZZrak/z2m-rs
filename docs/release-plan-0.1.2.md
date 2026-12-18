@@ -119,7 +119,7 @@ explicitly authorized.
   restart: VmSize 64.6 MiB / RSS 41.6 MiB, `bridge/state=online`, four
   devices, `permit_join=false`, telemetry failures 0. Evidence and rollback
   packages: `backups/20261211-rc1-deploy/`. The prerelease
-  <https://github.com/PriZZZrak/zigbee2mqtt-rs/releases/tag/v0.1.2-rc1> carries
+  <https://github.com/PriZZZrak/z2m-rs/releases/tag/v0.1.2-rc1> carries
   the ipk, `.meta`, source archive, Windfront package and `SHA256SUMS`. Tag
   builds now create the GitHub Release directly; `docs/releases/<tag>.md`
   supplies the body. Memory at 2 h was 84.7 MiB VmSize / 61.1 MiB RSS and at

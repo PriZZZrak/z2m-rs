@@ -498,7 +498,7 @@ fn public_github_release_asset_follows_cdn_redirects() {
     assert!(text.contains("gh_2.63.2_linux_amd64.tar.gz"), "{text}");
 }
 
-const CONVERTER_RELEASE: &str = "https://github.com/PriZZZrak/zigbee2mqtt-rs/releases/download/converter-vz2hc-26.125.0-zh-11.2.0-abi1/";
+const CONVERTER_RELEASE: &str = "https://github.com/PriZZZrak/z2m-rs/releases/download/converter-vz2hc-26.125.0-zh-11.2.0-abi1/";
 
 /// Opt-in against the published converter Release: fetches a real module and
 /// checks its manifest SHA-256. Run with `--ignored`.

@@ -1,7 +1,7 @@
 # OpenWrt packages and service setup
 
 Development packages are published to the
-[signed opkg feed](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages).
+[signed opkg feed](https://prizzzrak.github.io/z2m-rs/feed/Packages).
 The target is Routerich AX3000 v1 / OpenWrt 24.10 (`aarch64_cortex-a53`).
 The `zigbee2mqtt-rs` package provides the bridge; `zigbee2mqtt-windfront`
 (`all`) provides optional UI assets. Older feed versions of the bridge declare
@@ -30,7 +30,7 @@ before importing it. The fingerprint recorded for the signed feed is
 `70a94d533b5a96a5`; confirm with the maintainer if it changes.
 
 ```sh
-wget -O /tmp/z2m-feed.pub https://prizzzrak.github.io/zigbee2mqtt-rs/feed/public.key
+wget -O /tmp/z2m-feed.pub https://prizzzrak.github.io/z2m-rs/feed/public.key
 usign -F -p /tmp/z2m-feed.pub
 ```
 
@@ -38,7 +38,7 @@ After verifying the fingerprint, add the key and feed once:
 
 ```sh
 opkg-key add /tmp/z2m-feed.pub
-printf '\nsrc/gz z2m_rs https://prizzzrak.github.io/zigbee2mqtt-rs/feed\n' >> /etc/opkg/customfeeds.conf
+printf '\nsrc/gz z2m_rs https://prizzzrak.github.io/z2m-rs/feed\n' >> /etc/opkg/customfeeds.conf
 opkg update
 opkg install zigbee2mqtt-rs
 # Optional for SDK builds without a Windfront package dependency:
@@ -48,7 +48,7 @@ opkg install zigbee2mqtt-windfront
 Keep signature verification enabled. Confirm free overlay space against the
 chosen package's `Installed-Size` and allow space for cache and runtime data.
 The converter-enabled IPK in the 2026-11-27
-[verified build](https://github.com/PriZZZrak/zigbee2mqtt-rs/actions/runs/46016877970)
+[verified build](https://github.com/PriZZZrak/z2m-rs/actions/runs/46016877970)
 reported `Installed-Size: 23,818,240` bytes, excluding Windfront and the cache.
 
 ## Data and procd
@@ -120,7 +120,7 @@ required. For optional
 ## Corresponding Source
 
 Every newly published IPK has a matching `*.source.tar.gz` in the
-[same directory as the feed index](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages):
+[same directory as the feed index](https://prizzzrak.github.io/z2m-rs/feed/Packages):
 replace `.ipk` in the `Filename` field in `Packages` with `.source.tar.gz`.
 The package's `SOURCE.txt` records the download URL and SHA-256. The bridge
 source bundle carries the exact checkout, locked Rust dependencies, packaging
@@ -133,12 +133,12 @@ pin is `2.15.5`; `2.15.1` is historical):
 
 | Published IPK version | Bridge or frontend source | Packaging recipe |
 |---|---|---|
-| `0.0.1-dev.1` | [v0.0.1-dev.1](https://github.com/PriZZZrak/zigbee2mqtt-rs/tree/v0.0.1-dev.1) | [Build workflow](https://github.com/PriZZZrak/zigbee2mqtt-rs/blob/v0.0.1-dev.1/.github/workflows/z2m-rs-package.yml) |
-| `0.0.1-dev.3` | [v0.0.1-dev.3](https://github.com/PriZZZrak/zigbee2mqtt-rs/tree/v0.0.1-dev.3) | [Build workflow](https://github.com/PriZZZrak/zigbee2mqtt-rs/blob/v0.0.1-dev.3/.github/workflows/z2m-rs-package.yml) |
-| `0.0.1-dev.4` | [v0.0.1-dev.4](https://github.com/PriZZZrak/zigbee2mqtt-rs/tree/v0.0.1-dev.4) | [Build workflow](https://github.com/PriZZZrak/zigbee2mqtt-rs/blob/v0.0.1-dev.4/.github/workflows/z2m-rs-package.yml) |
-| `0.0.1-hil1-r1` | [v0.0.1-hil1](https://github.com/PriZZZrak/zigbee2mqtt-rs/tree/v0.0.1-hil1) | [Build workflow](https://github.com/PriZZZrak/zigbee2mqtt-rs/blob/v0.0.1-hil1/.github/workflows/z2m-rs-package.yml), [pinned converter Release](https://github.com/PriZZZrak/zigbee2mqtt-rs/releases/tag/converter-vz2hc-26.125.0-zh-11.2.0-abi1) |
-| Windfront `2.15.1` | [Upstream source at fbe6e2d](https://github.com/Nerivec/zigbee2mqtt-windfront/tree/fbe6e2d7d508e23869efef86c71b2f3669c0022d) | [Build workflow](https://github.com/PriZZZrak/zigbee2mqtt-rs/blob/windfront-v2.15.1/.github/workflows/windfront-package.yml) |
-| Windfront `2.15.5` | [Upstream source at v2.15.5](https://github.com/Nerivec/zigbee2mqtt-windfront/tree/v2.15.5) | [Build workflow](https://github.com/PriZZZrak/zigbee2mqtt-rs/blob/windfront-v2.15.5/.github/workflows/windfront-package.yml) |
+| `0.0.1-dev.1` | [v0.0.1-dev.1](https://github.com/PriZZZrak/z2m-rs/tree/v0.0.1-dev.1) | [Build workflow](https://github.com/PriZZZrak/z2m-rs/blob/v0.0.1-dev.1/.github/workflows/z2m-rs-package.yml) |
+| `0.0.1-dev.3` | [v0.0.1-dev.3](https://github.com/PriZZZrak/z2m-rs/tree/v0.0.1-dev.3) | [Build workflow](https://github.com/PriZZZrak/z2m-rs/blob/v0.0.1-dev.3/.github/workflows/z2m-rs-package.yml) |
+| `0.0.1-dev.4` | [v0.0.1-dev.4](https://github.com/PriZZZrak/z2m-rs/tree/v0.0.1-dev.4) | [Build workflow](https://github.com/PriZZZrak/z2m-rs/blob/v0.0.1-dev.4/.github/workflows/z2m-rs-package.yml) |
+| `0.0.1-hil1-r1` | [v0.0.1-hil1](https://github.com/PriZZZrak/z2m-rs/tree/v0.0.1-hil1) | [Build workflow](https://github.com/PriZZZrak/z2m-rs/blob/v0.0.1-hil1/.github/workflows/z2m-rs-package.yml), [pinned converter Release](https://github.com/PriZZZrak/z2m-rs/releases/tag/converter-vz2hc-26.125.0-zh-11.2.0-abi1) |
+| Windfront `2.15.1` | [Upstream source at fbe6e2d](https://github.com/Nerivec/zigbee2mqtt-windfront/tree/fbe6e2d7d508e23869efef86c71b2f3669c0022d) | [Build workflow](https://github.com/PriZZZrak/z2m-rs/blob/windfront-v2.15.1/.github/workflows/windfront-package.yml) |
+| Windfront `2.15.5` | [Upstream source at v2.15.5](https://github.com/Nerivec/zigbee2mqtt-windfront/tree/v2.15.5) | [Build workflow](https://github.com/PriZZZrak/z2m-rs/blob/windfront-v2.15.5/.github/workflows/windfront-package.yml) |
 
 See [third-party notices](../THIRD_PARTY_NOTICES.md) for provenance and the
 remaining issues with historical distributions.

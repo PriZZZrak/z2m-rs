@@ -38,13 +38,13 @@ at the converter artifact and `Z2M_CONVERTER_HERDSMAN_DIR` at
 
 ### OpenWrt package repository
 
-Binary packages are published in the [signed opkg feed](https://prizzzrak.github.io/zigbee2mqtt-rs/feed/Packages) for `aarch64_cortex-a53`; the Windfront UI is a separate package. Verify that `usign -F -p` prints the feed key fingerprint `70a94d533b5a96a5` before importing the key:
+Binary packages are published in the [signed opkg feed](https://prizzzrak.github.io/z2m-rs/feed/Packages) for `aarch64_cortex-a53`; the Windfront UI is a separate package. Verify that `usign -F -p` prints the feed key fingerprint `70a94d533b5a96a5` before importing the key:
 
 ```sh
-wget -O /tmp/z2m-feed.pub https://prizzzrak.github.io/zigbee2mqtt-rs/feed/public.key
+wget -O /tmp/z2m-feed.pub https://prizzzrak.github.io/z2m-rs/feed/public.key
 usign -F -p /tmp/z2m-feed.pub
 opkg-key add /tmp/z2m-feed.pub
-printf '\nsrc/gz z2m_rs https://prizzzrak.github.io/zigbee2mqtt-rs/feed\n' >> /etc/opkg/customfeeds.conf
+printf '\nsrc/gz z2m_rs https://prizzzrak.github.io/z2m-rs/feed\n' >> /etc/opkg/customfeeds.conf
 opkg update
 opkg install zigbee2mqtt-rs
 # optional UI
