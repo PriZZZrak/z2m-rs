@@ -2,6 +2,9 @@
 
 [English](README.md) | [Русский](README.ru.md)
 
+> [!NOTE]
+> Development continues in [founek2/zigbee2mqtt-rs](https://github.com/founek2/zigbee2mqtt-rs), which supports EmberZNet, Z-Stack and deCONZ and 4,500+ devices. For OpenWrt, install it from the [zigbee2mqtt-rs-openwrt](https://github.com/PriZZZrak/zigbee2mqtt-rs-openwrt) feed.
+
 A Zigbee-to-MQTT bridge written in Rust. It preserves the MQTT, Home Assistant and Windfront contracts of Node.js Zigbee2MQTT and runs the pinned upstream JavaScript device converters in an embedded engine.
 
 Upstream target: **Zigbee2MQTT 2.14.4** (`zigbee-herdsman` 11.3.0, `zigbee-herdsman-converters` 26.139.0, Windfront 2.15.5).
